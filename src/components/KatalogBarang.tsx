@@ -3,24 +3,44 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Barang, Kategori, DetailPeminjaman } from '../types';
 import { getBarang, getKategori, getPeminjaman } from '../data/db';
-import { Search, Info, MapPin, CheckCircle, XCircle, Grid, CalendarCheck, ArrowLeft, Plus, Minus } from 'lucide-react';
+import { Search, Info, MapPin, CheckCircle, XCircle, Grid, CalendarCheck, ArrowLeft, Plus, Minus, ChevronLeft, ChevronRight } from 'lucide-react';
+import { getLocalDateString, RESERVING_LOAN_STATUSES } from '../dateAvailability';
+import { useAccessibleDialog } from '../useAccessibleDialog';
 
 interface KatalogBarangProps {
   daftarPinjam?: DetailPeminjaman[];
-  onStartBorrow?: (barangId: string) => void;
   onAddDaftarPinjam?: (barangId: string, jumlah: number) => void;
   isAdminPreview?: boolean;
 }
 
-export default function KatalogBarang({ daftarPinjam = [], onStartBorrow, onAddDaftarPinjam, isAdminPreview = false }: KatalogBarangProps) {
+interface CalendarBookingInfo {
+  kode: string;
+  peminjamNama: string;
+  kegiatan: string;
+  jumlah: number;
+}
+
+export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, isAdminPreview = false }: KatalogBarangProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedKategori, setSelectedKategori] = useState('semua');
   const [selectedBarangDetail, setSelectedBarangDetail] = useState<Barang | null>(null);
   const [qtySelection, setQtySelection] = useState<Record<string, number>>({});
   const [conflictDialog, setConflictDialog] = useState<{ barang: Barang, qty: number, existingQty: number } | null>(null);
+  const closeConflictDialog = useCallback(() => setConflictDialog(null), []);
+  const conflictDialogRef = useAccessibleDialog<HTMLDivElement>(Boolean(conflictDialog), closeConflictDialog);
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const today = new Date();
+    return new Date(today.getFullYear(), today.getMonth(), 1);
+  });
+  const [calendarTooltip, setCalendarTooltip] = useState<{
+    x: number;
+    y: number;
+    bookings: CalendarBookingInfo[];
+    remaining: number;
+  } | null>(null);
 
   const barangList = getBarang();
   const kategoriList = getKategori();
@@ -63,7 +83,7 @@ export default function KatalogBarang({ daftarPinjam = [], onStartBorrow, onAddD
       onAddDaftarPinjam(barang.id, qty);
       showToast(`${barang.nama} diubah jumlahnya menjadi ×${qty}`);
     } else {
-      const finalQty = Math.min(barang.stok_tersedia, existingQty + qty);
+      const finalQty = Math.min(barang.stok_total, existingQty + qty);
       onAddDaftarPinjam(barang.id, finalQty);
       showToast(`${barang.nama} ditambahkan menjadi ×${finalQty}`);
     }
@@ -80,37 +100,106 @@ export default function KatalogBarang({ daftarPinjam = [], onStartBorrow, onAddD
   });
 
   const getBookedDatesInfo = (barangId: string) => {
-    const bookedDays: { [day: number]: string } = {};
+    const bookedDays: Record<string, CalendarBookingInfo[]> = {};
     allLoans
-      .filter((l) => l.status === 'disetujui' || l.status === 'dipinjam')
+      .filter((l) => RESERVING_LOAN_STATUSES.includes(l.status))
       .forEach((loan) => {
-        const itemHasItem = loan.items.some((item) => item.barang_id === barangId);
-        if (itemHasItem) {
-          const startDay = parseInt(loan.tgl_mulai.split('-')[2]);
-          const endDay = parseInt(loan.tgl_kembali_rencana.split('-')[2]);
-          for (let d = startDay; d <= endDay; d++) {
-            bookedDays[d] = loan.kode;
+        const bookedItem = loan.items.find((item) => item.barang_id === barangId);
+        if (bookedItem) {
+          const monthStart = getLocalDateString(calendarMonth);
+          const monthEnd = getLocalDateString(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 0));
+          const overdue = ['dipinjam', 'terlambat'].includes(loan.status) && loan.tgl_kembali_rencana < getLocalDateString();
+          const date = new Date(`${loan.tgl_mulai > monthStart ? loan.tgl_mulai : monthStart}T12:00:00`);
+          const end = new Date(`${overdue || loan.tgl_kembali_rencana > monthEnd ? monthEnd : loan.tgl_kembali_rencana}T12:00:00`);
+          while (date <= end) {
+            const dateKey = getLocalDateString(date);
+            const existingBookings = bookedDays[dateKey] || [];
+            if (!existingBookings.some((booking) => booking.kode === (loan.kode || loan.id))) {
+              bookedDays[dateKey] = [
+                ...existingBookings,
+                {
+                  kode: loan.kode || loan.id,
+                  peminjamNama: loan.peminjam_nama,
+                  kegiatan: loan.surat_nama_kegiatan || loan.keperluan,
+                  jumlah: bookedItem.jumlah,
+                },
+              ];
+            }
+            date.setDate(date.getDate() + 1);
           }
         }
       });
     return bookedDays;
   };
 
-  const renderJune2026Calendar = (barangId: string) => {
+  const renderBookingCalendar = (barangId: string) => {
     const bookedDays = getBookedDatesInfo(barangId);
-    const totalDays = 30;
+    const selectedBarang = barangList.find((barang) => barang.id === barangId);
+    const year = calendarMonth.getFullYear();
+    const month = calendarMonth.getMonth();
+    const totalDays = new Date(year, month + 1, 0).getDate();
     const daysArr = Array.from({ length: totalDays }, (_, i) => i + 1);
+    const leadingEmptyDays = (new Date(year, month, 1).getDay() + 6) % 7;
     const dayNames = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+    const today = new Date();
+    const isCurrentMonth = year === today.getFullYear() && month === today.getMonth();
+
+    const moveMonth = (offset: number) => {
+      setCalendarTooltip(null);
+      setCalendarMonth((current) => new Date(current.getFullYear(), current.getMonth() + offset, 1));
+    };
+
+    const showBookingTooltip = (event: React.MouseEvent<HTMLElement> | React.FocusEvent<HTMLElement>, bookings: CalendarBookingInfo[], remaining: number) => {
+      if (bookings.length === 0) return;
+      const rect = event.currentTarget.getBoundingClientRect();
+      const pointerX = 'clientX' in event ? event.clientX : rect.left + rect.width / 2;
+      const pointerY = 'clientY' in event ? event.clientY : rect.top;
+      const safeX = Math.max(140, Math.min(window.innerWidth - 140, pointerX));
+      setCalendarTooltip({ x: safeX, y: pointerY, bookings, remaining });
+    };
 
     return (
       <div className="bg-gray-50 p-4 rounded-xl border border-gray-200 mt-4">
-        <div className="flex justify-between items-center mb-3">
+        <div className="flex flex-wrap justify-between items-center gap-3 mb-3">
           <span className="text-xs font-medium text-gray-700 flex items-center gap-1">
             <CalendarCheck className="w-4 h-4 text-[#334155]" />
-            Kalender Booking: Juni 2026
+            Kalender Booking
           </span>
-          <div className="flex gap-2 text-[10px] font-medium">
-            <span className="flex items-center gap-1 text-gray-400">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => moveMonth(-1)}
+              aria-label="Lihat bulan sebelumnya"
+              className="p-1.5 rounded-md border border-gray-200 bg-white text-gray-600 hover:bg-gray-100 transition"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <span className="min-w-28 text-center text-xs font-semibold text-gray-800 capitalize">
+              {calendarMonth.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}
+            </span>
+            <button
+              type="button"
+              onClick={() => moveMonth(1)}
+              aria-label="Lihat bulan berikutnya"
+              className="p-1.5 rounded-md border border-gray-200 bg-white text-gray-600 hover:bg-gray-100 transition"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+            {!isCurrentMonth && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCalendarTooltip(null);
+                  setCalendarMonth(new Date(today.getFullYear(), today.getMonth(), 1));
+                }}
+                className="ml-1 px-2 py-1.5 rounded-md border border-gray-200 bg-white text-[10px] font-medium text-gray-600 hover:bg-gray-100 transition"
+              >
+                Bulan Ini
+              </button>
+            )}
+          </div>
+          <div className="w-full flex justify-end gap-2 text-[10px] font-medium">
+            <span className="flex items-center gap-1 text-gray-500">
               <span className="w-2.5 h-2.5 bg-white border border-gray-200 rounded-full inline-block"></span>Tersedia
             </span>
             <span className="flex items-center gap-1 text-amber-600">
@@ -118,27 +207,65 @@ export default function KatalogBarang({ daftarPinjam = [], onStartBorrow, onAddD
             </span>
           </div>
         </div>
-        <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-medium text-gray-400 pb-1 mb-1 border-b border-gray-200">
+        <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-medium text-gray-500 pb-1 mb-1 border-b border-gray-200">
           {dayNames.map((name, i) => <div key={i}>{name}</div>)}
         </div>
         <div className="grid grid-cols-7 gap-1 text-center">
+          {Array.from({ length: leadingEmptyDays }, (_, index) => <div key={`empty-${index}`} />)}
           {daysArr.map((day) => {
-            const isBooked = !!bookedDays[day];
-            const loanCode = bookedDays[day];
+            const dateKey = getLocalDateString(new Date(year, month, day));
+            const bookings = bookedDays[dateKey] || [];
+            const reserved = bookings.reduce((total, booking) => total + booking.jumlah, 0);
+            const remaining = Math.max(0, (selectedBarang?.stok_total || 0) - reserved);
+            const isBooked = bookings.length > 0;
+            const isFull = remaining === 0;
             return (
-              <div
+              <button
+                type="button"
                 key={day}
-                title={isBooked ? `Sudah dibooking oleh ${loanCode}` : 'Tersedia'}
-                className={`text-xs py-1.5 rounded-md font-medium select-none cursor-help transition-all ${isBooked
-                  ? 'bg-amber-50 text-amber-600 border border-amber-200'
-                  : 'bg-white text-gray-700 border border-gray-100 hover:bg-gray-100'
-                  }`}
+                onMouseEnter={(event) => showBookingTooltip(event, bookings, remaining)}
+                onMouseMove={(event) => showBookingTooltip(event, bookings, remaining)}
+                onMouseLeave={() => setCalendarTooltip(null)}
+                onFocus={(event) => showBookingTooltip(event, bookings, remaining)}
+                onBlur={() => setCalendarTooltip(null)}
+                onClick={(event) => isBooked && showBookingTooltip(event, bookings, remaining)}
+                aria-label={day + ': ' + remaining + ' dari ' + (selectedBarang?.stok_total || 0) + ' unit tersedia'}
+                className={'min-h-9 rounded-md border px-0.5 py-1 text-[10px] font-medium transition-all ' + (isFull
+                  ? 'border-red-200 bg-red-50 text-red-700'
+                  : isBooked
+                    ? 'border-amber-200 bg-amber-50 text-amber-800'
+                    : 'border-gray-100 bg-white text-gray-700 hover:bg-gray-100')}
               >
-                {day}
-              </div>
+                <span className="block text-xs">{day}</span>
+                <span className="block">{remaining} unit</span>
+              </button>
             );
           })}
         </div>
+        {calendarTooltip && (
+          <div
+            className="fixed z-[100] pointer-events-none w-64 -translate-x-1/2 -translate-y-full -mt-3 rounded-xl bg-slate-900 px-3 py-2.5 text-left text-white shadow-xl"
+            style={{ left: calendarTooltip.x, top: calendarTooltip.y }}
+            role="tooltip"
+          >
+            <div className="space-y-2">
+              {calendarTooltip.bookings.map((booking, index) => (
+                <div key={booking.kode} className={index > 0 ? 'border-t border-white/15 pt-2' : ''}>
+                  <p className="text-[10px] font-medium uppercase tracking-wide text-slate-300">{booking.kode}</p>
+                  {isAdminPreview ? (
+                    <>
+                      <p className="mt-0.5 text-xs font-semibold">{booking.peminjamNama}</p>
+                      <p className="mt-0.5 text-[11px] leading-snug text-slate-200">{booking.kegiatan} · {booking.jumlah} unit</p>
+                    </>
+                  ) : (
+                    <p className="mt-0.5 text-[11px] leading-snug text-slate-200">Jadwal teralokasi · {booking.jumlah} unit</p>
+                  )}
+                </div>
+              ))}
+            </div>
+            <span className="absolute left-1/2 top-full h-0 w-0 -translate-x-1/2 border-x-[6px] border-t-[6px] border-x-transparent border-t-slate-900" />
+          </div>
+        )}
       </div>
     );
   };
@@ -185,9 +312,9 @@ export default function KatalogBarang({ daftarPinjam = [], onStartBorrow, onAddD
                 )}
               </div>
               <div className="p-3 bg-gray-50 border border-gray-200 rounded-xl flex items-center gap-2.5">
-                <MapPin className="text-gray-400 w-4 h-4 shrink-0" />
+                <MapPin className="text-gray-500 w-4 h-4 shrink-0" />
                 <div>
-                  <span className="text-[10px] font-medium text-gray-400 uppercase tracking-wide block">Lokasi Penyimpanan</span>
+                  <span className="text-[10px] font-medium text-gray-500 uppercase tracking-wide block">Lokasi Penyimpanan</span>
                   <span className="text-xs font-medium text-gray-700">{selectedBarangDetail.lokasi}</span>
                 </div>
               </div>
@@ -209,18 +336,18 @@ export default function KatalogBarang({ daftarPinjam = [], onStartBorrow, onAddD
                 </p>
                 {selectedBarangDetail.spesifikasi && (
                   <div className="mt-4">
-                    <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-1.5">Spesifikasi Detail:</p>
+                    <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1.5">Spesifikasi Detail:</p>
                     <div className="border border-gray-100 rounded-lg overflow-hidden text-xs">
                       {Object.entries(selectedBarangDetail.spesifikasi).map(([key, val], sIdx) => (
                         <div key={sIdx} className="flex border-b border-gray-100 last:border-b-0">
-                          <span className="w-1/3 bg-gray-50 p-2 text-gray-400 font-medium border-r border-gray-100 text-[10px] uppercase tracking-wide">{key}</span>
+                          <span className="w-1/3 bg-gray-50 p-2 text-gray-500 font-medium border-r border-gray-100 text-[10px] uppercase tracking-wide">{key}</span>
                           <span className="w-2/3 p-2 font-medium text-gray-700">{val}</span>
                         </div>
                       ))}
                     </div>
                   </div>
                 )}
-                {renderJune2026Calendar(selectedBarangDetail.id)}
+                {renderBookingCalendar(selectedBarangDetail.id)}
               </div>
 
               <div className="pt-4 border-t border-gray-100 flex gap-3">
@@ -234,16 +361,16 @@ export default function KatalogBarang({ daftarPinjam = [], onStartBorrow, onAddD
                   <div className="flex flex-1 items-center gap-2">
                     <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg p-1">
                       <button
-                        onClick={() => handleUpdateQty(selectedBarangDetail.id, -1, selectedBarangDetail.stok_tersedia)}
-                        disabled={selectedBarangDetail.stok_tersedia <= 0}
+                        onClick={() => handleUpdateQty(selectedBarangDetail.id, -1, selectedBarangDetail.stok_total)}
+                        disabled={selectedBarangDetail.stok_total <= 0 || selectedBarangDetail.status !== 'aktif'}
                         className="p-1.5 hover:bg-gray-200 rounded-md disabled:opacity-50 text-gray-700"
                       >
                         <Minus className="w-3.5 h-3.5" />
                       </button>
                       <span className="text-sm font-medium w-6 text-center">{qtySelection[selectedBarangDetail.id] || 1}</span>
                       <button
-                        onClick={() => handleUpdateQty(selectedBarangDetail.id, 1, selectedBarangDetail.stok_tersedia)}
-                        disabled={selectedBarangDetail.stok_tersedia <= 0}
+                        onClick={() => handleUpdateQty(selectedBarangDetail.id, 1, selectedBarangDetail.stok_total)}
+                        disabled={selectedBarangDetail.stok_total <= 0 || selectedBarangDetail.status !== 'aktif'}
                         className="p-1.5 hover:bg-gray-200 rounded-md disabled:opacity-50 text-[#334155]"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -251,14 +378,12 @@ export default function KatalogBarang({ daftarPinjam = [], onStartBorrow, onAddD
                     </div>
                     <button
                       onClick={() => {
-                        if (selectedBarangDetail.stok_tersedia > 0) {
+                        if (selectedBarangDetail.stok_total > 0 && selectedBarangDetail.status === 'aktif') {
                           handleAddSubmit(selectedBarangDetail);
                           setSelectedBarangDetail(null);
-                        } else {
-                          alert('Stok barang ini sedang habis.');
                         }
                       }}
-                      disabled={selectedBarangDetail.stok_tersedia <= 0}
+                      disabled={selectedBarangDetail.stok_total <= 0 || selectedBarangDetail.status !== 'aktif'}
                       className="flex-1 bg-[#334155] hover:bg-[#1E293B] text-white text-sm font-medium py-2.5 rounded-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                     >
                       + Tambah ke Daftar
@@ -275,15 +400,15 @@ export default function KatalogBarang({ daftarPinjam = [], onStartBorrow, onAddD
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <h2 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
-                <Grid className="w-5 h-5 text-gray-400" />
+                <Grid className="w-5 h-5 text-gray-500" />
                 Katalog Inventaris
               </h2>
-              <p className="text-sm text-gray-400 mt-0.5">
+              <p className="text-sm text-gray-500 mt-0.5">
                 SMA Negeri 1 Sentolo · Pilih Sarana dan Inventaris Siap Pakai
               </p>
             </div>
             <div className="relative w-full md:w-72">
-              <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-400">
+              <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-500">
                 <Search className="w-4 h-4" />
               </span>
               <input
@@ -291,7 +416,7 @@ export default function KatalogBarang({ daftarPinjam = [], onStartBorrow, onAddD
                 placeholder="Cari SKU atau nama barang..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 bg-white text-sm text-gray-800 placeholder-gray-400 rounded-lg border border-gray-300 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+                className="w-full pl-9 pr-3 py-2 bg-white text-sm text-gray-800 placeholder-gray-500 rounded-lg border border-gray-300 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
               />
             </div>
           </div>
@@ -324,11 +449,11 @@ export default function KatalogBarang({ daftarPinjam = [], onStartBorrow, onAddD
           {/* Grid */}
           {filteredBarangList.length === 0 ? (
             <div className="bg-white border border-gray-200 rounded-xl p-10 text-center">
-              <div className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-3 text-gray-400">
+              <div className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-3 text-gray-500">
                 <Search className="w-5 h-5" />
               </div>
               <p className="font-semibold text-gray-900 text-sm">Tidak ada barang cocok</p>
-              <p className="text-xs text-gray-400 mt-1">Coba sesuaikan kata pencarian atau pilih kategori lainnya.</p>
+              <p className="text-xs text-gray-500 mt-1">Coba sesuaikan kata pencarian atau pilih kategori lainnya.</p>
               <button
                 onClick={() => { setSearchQuery(''); setSelectedKategori('semua'); }}
                 className="mt-3 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-medium py-1.5 px-3 rounded-lg border border-gray-200 transition cursor-pointer"
@@ -339,7 +464,7 @@ export default function KatalogBarang({ daftarPinjam = [], onStartBorrow, onAddD
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
               {filteredBarangList.map((barang) => {
-                const isAvailable = barang.stok_tersedia > 0;
+                const isAvailable = barang.status === 'aktif' && barang.stok_total > 0;
                 return (
                   <div
                     key={barang.id}
@@ -361,7 +486,7 @@ export default function KatalogBarang({ daftarPinjam = [], onStartBorrow, onAddD
                         )}
                         {isAvailable ? (
                           <span className="absolute top-2 right-2 bg-green-50 text-green-700 text-xs font-medium px-2 py-0.5 rounded-full border border-green-200">
-                            Sisa: {barang.stok_tersedia}
+                            Stok fisik: {barang.stok_total}
                           </span>
                         ) : (
                           <span className="absolute top-2 right-2 bg-red-50 text-red-600 text-xs font-medium px-2 py-0.5 rounded-full border border-red-200">
@@ -395,7 +520,7 @@ export default function KatalogBarang({ daftarPinjam = [], onStartBorrow, onAddD
                         <div className="flex items-center gap-2">
                           <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg p-0.5">
                             <button
-                              onClick={() => handleUpdateQty(barang.id, -1, barang.stok_tersedia)}
+                              onClick={() => handleUpdateQty(barang.id, -1, barang.stok_total)}
                               disabled={!isAvailable}
                               className="p-1 hover:bg-gray-200 rounded-md disabled:opacity-50 text-gray-700"
                             >
@@ -403,7 +528,7 @@ export default function KatalogBarang({ daftarPinjam = [], onStartBorrow, onAddD
                             </button>
                             <span className="text-xs font-medium w-4 text-center">{qtySelection[barang.id] || 1}</span>
                             <button
-                              onClick={() => handleUpdateQty(barang.id, 1, barang.stok_tersedia)}
+                              onClick={() => handleUpdateQty(barang.id, 1, barang.stok_total)}
                               disabled={!isAvailable}
                               className="p-1 hover:bg-gray-200 rounded-md disabled:opacity-50 text-[#334155]"
                             >
@@ -413,7 +538,7 @@ export default function KatalogBarang({ daftarPinjam = [], onStartBorrow, onAddD
                           <button
                             onClick={() => handleAddSubmit(barang)}
                             disabled={!isAvailable}
-                            className="flex-1 bg-[#334155] hover:bg-[#1E293B] text-white text-xs font-medium px-3 py-1.5 rounded-lg transition cursor-pointer select-none active:scale-95 disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed"
+                            className="flex-1 bg-[#334155] hover:bg-[#1E293B] text-white text-xs font-medium px-3 py-1.5 rounded-lg transition cursor-pointer select-none active:scale-95 disabled:bg-gray-200 disabled:text-gray-500 disabled:cursor-not-allowed"
                           >
                             + Tambah ke Daftar
                           </button>
@@ -431,8 +556,8 @@ export default function KatalogBarang({ daftarPinjam = [], onStartBorrow, onAddD
       {/* Conflict Dialog */}
       {conflictDialog && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-gray-900/50 animate-fade-in">
-          <div className="bg-white rounded-xl p-6 w-full max-w-sm border border-gray-200 shadow-lg">
-            <h3 className="text-base font-semibold text-gray-900 mb-2">Barang Sudah Ada di Daftar</h3>
+          <div ref={conflictDialogRef} role="dialog" aria-modal="true" aria-labelledby="cart-conflict-title" tabIndex={-1} className="bg-white rounded-xl p-6 w-full max-w-sm border border-gray-200 shadow-lg">
+            <h3 id="cart-conflict-title" className="text-base font-semibold text-gray-900 mb-2">Barang Sudah Ada di Daftar</h3>
             <p className="text-sm text-gray-600 mb-5 leading-relaxed">
               Anda sudah menambahkan <span className="font-semibold text-gray-900">{conflictDialog.barang.nama} (×{conflictDialog.existingQty})</span>. Ingin menambahkan lagi atau mengubah jumlahnya?
             </p>
@@ -450,8 +575,8 @@ export default function KatalogBarang({ daftarPinjam = [], onStartBorrow, onAddD
                 Ubah Jumlah menjadi ×{conflictDialog.qty}
               </button>
               <button
-                onClick={() => setConflictDialog(null)}
-                className="w-full text-gray-400 py-2 rounded-lg text-xs font-medium hover:text-gray-700 cursor-pointer"
+                onClick={closeConflictDialog}
+                className="w-full text-gray-500 py-2 rounded-lg text-xs font-medium hover:text-gray-700 cursor-pointer"
               >
                 Batalkan
               </button>

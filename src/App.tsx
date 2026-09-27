@@ -3,9 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { User, Peminjaman, DetailPeminjaman } from "./types";
-import { getCurrentUser, setCurrentUser, getPeminjaman, getDaftarPinjam, saveDaftarPinjam, clearDaftarPinjam } from "./data/db";
+import { getCurrentUser, setCurrentUser, getPeminjaman, getDaftarPinjam, saveDaftarPinjam, clearDaftarPinjam, hydrateFromBackend, reportSyncError } from "./data/db";
+import { apiLogout } from './data/api';
+import { normalizeTab } from './navigation';
 import LoginView from "./components/LoginView";
 import RegisterView from "./components/RegisterView";
 import Navbar from "./components/Navbar";
@@ -22,23 +24,79 @@ import CetakTemplateKosongView from "./components/CetakTemplateKosongView";
 import CetakSuratView from "./components/CetakSuratView";
 import DaftarPinjamSheet from "./components/DaftarPinjamSheet";
 import { getBarang } from "./data/db";
-import { X, ClipboardList } from "lucide-react";
+import { X, ClipboardList, CloudOff } from "lucide-react";
+import { useAccessibleDialog } from "./useAccessibleDialog";
 
 export default function App() {
+  const validTab = (value: string) => normalizeTab(value, getCurrentUser()?.role);
   const [currentUser, setUser] = useState<User | null>(getCurrentUser());
-  const [activeTab, setActiveTab] = useState<string>("dashboard");
-  const [showRegister, setShowRegister] = useState(false);
-  const [registerSuccess, setRegisterSuccess] = useState(false);
-  const [preSelectedBarangId, setPreSelectedBarangId] = useState<string | null>(null);
-  const [selectedPJMDetail, setSelectedPJMDetail] = useState<Peminjaman | null>(null);
-  const [refreshKey, setRefreshKey] = useState<number>(0);
+  const [activeTab, setActiveTabState] = useState<string>(() => validTab(window.location.hash.slice(1)));
+  const navigate = useCallback((tab: string, replace = false) => {
+    tab = validTab(tab);
+    setActiveTabState(tab);
+    const nextHash = '#' + tab;
+    if (window.location.hash !== nextHash) {
+      if (replace) history.replaceState(null, '', nextHash);
+      else history.pushState(null, '', nextHash);
+    }
+  }, []);
 
-  const [daftarPinjam, setDaftarPinjam] = useState<DetailPeminjaman[]>(getDaftarPinjam());
+  useEffect(() => {
+    const syncTabFromUrl = () => {
+      const tab = validTab(window.location.hash.slice(1));
+      setActiveTabState(tab);
+      if (window.location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab);
+    };
+    window.addEventListener('hashchange', syncTabFromUrl);
+    window.addEventListener('popstate', syncTabFromUrl);
+    return () => {
+      window.removeEventListener('hashchange', syncTabFromUrl);
+      window.removeEventListener('popstate', syncTabFromUrl);
+    };
+  }, []);
+  const [showRegister, setShowRegister] = useState(false);
+  const [selectedPJMDetail, setSelectedPJMDetail] = useState<Peminjaman | null>(null);
+  const [, setRefreshKey] = useState<number>(0);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  useEffect(() => {
+    const onError = (event: Event) => setSyncError((event as CustomEvent).detail.message);
+    const onSuccess = () => setSyncError(null);
+    const onData = () => {
+      setRefreshKey(n => n + 1);
+      setSelectedPJMDetail(previous => previous ? getPeminjaman().find(l => l.id === previous.id) || null : null);
+    };
+    const onExpired = () => {
+      setCurrentUser(null); setUser(null); setDaftarPinjam([]); setSelectedPJMDetail(null); setIsDaftarPinjamOpen(false);
+      setSyncError('Sesi berakhir. Silakan masuk kembali.');
+    };
+    window.addEventListener('sipinjam-sync-error', onError);
+    window.addEventListener('sipinjam-sync-success', onSuccess);
+    window.addEventListener('sipinjam-data-updated', onData);
+    window.addEventListener('sipinjam-session-expired', onExpired);
+    return () => {
+      window.removeEventListener('sipinjam-sync-error', onError);
+      window.removeEventListener('sipinjam-sync-success', onSuccess);
+      window.removeEventListener('sipinjam-data-updated', onData);
+      window.removeEventListener('sipinjam-session-expired', onExpired);
+    };
+  }, []);
+  useEffect(() => {
+    if (!currentUser) return;
+    const refresh = () => { if (document.visibilityState === 'visible') void hydrateFromBackend(); };
+    const timer = window.setInterval(refresh, 15000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { clearInterval(timer); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
+  }, [currentUser?.id]);
+  const closeLoanDetail = useCallback(() => setSelectedPJMDetail(null), []);
+  const loanDialogRef = useAccessibleDialog<HTMLDivElement>(selectedPJMDetail !== null, closeLoanDetail);
+
+  const [daftarPinjam, setDaftarPinjam] = useState<DetailPeminjaman[]>(() => getDaftarPinjam(currentUser?.id));
   const [isDaftarPinjamOpen, setIsDaftarPinjamOpen] = useState(false);
 
   useEffect(() => {
-    saveDaftarPinjam(daftarPinjam);
-  }, [daftarPinjam]);
+    if (currentUser) saveDaftarPinjam(daftarPinjam, currentUser.id);
+  }, [daftarPinjam, currentUser]);
 
   const handleUpdateDaftarPinjam = (barangId: string, jumlah: number) => {
     setDaftarPinjam((prev) => {
@@ -56,23 +114,25 @@ export default function App() {
     setDaftarPinjam((prev) => prev.filter((p) => p.barang_id !== barangId));
   };
 
-  useEffect(() => {
-    if (currentUser) {
-      setActiveTab("dashboard");
-    }
-  }, [currentUser]);
-
-  const handleLogin = (user: User) => {
+  const handleLogin = async (user: User) => {
     setCurrentUser(user);
+    if (!await hydrateFromBackend()) { setCurrentUser(null); throw new Error('Data dashboard belum dapat dimuat. Periksa koneksi lalu coba lagi.'); }
+    setDaftarPinjam(getDaftarPinjam(user.id));
+    setIsDaftarPinjamOpen(false);
     setUser(user);
+    setSyncError(null);
+    setShowRegister(false);
+    navigate('dashboard', true);
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try { await apiLogout(); } catch (error) { reportSyncError(error); return; }
     setCurrentUser(null);
     setUser(null);
+    setDaftarPinjam([]);
+    setIsDaftarPinjamOpen(false);
     setSelectedPJMDetail(null);
-    setPreSelectedBarangId(null);
-    setActiveTab("dashboard");
+    navigate("dashboard", true);
   };
 
   const handleUserUpdate = (updated: User) => {
@@ -80,25 +140,21 @@ export default function App() {
     setUser(updated);
   };
 
-  const handleStartBorrow = (barangId: string) => {
-    setPreSelectedBarangId(barangId);
-    setActiveTab("form_peminjaman");
-  };
-
   const triggerForceRefresh = () => {
     setRefreshKey((prev) => prev + 1);
+    void hydrateFromBackend();
   };
 
   if (!currentUser) {
     if (showRegister) {
       return (
         <RegisterView
-          onBack={() => { setShowRegister(false); setRegisterSuccess(false); }}
-          onSuccess={() => { setShowRegister(false); setRegisterSuccess(true); }}
+          onBack={() => setShowRegister(false)}
+          onSuccess={handleLogin}
         />
       );
     }
-    return <LoginView onLoginSuccess={handleLogin} onShowRegister={() => setShowRegister(true)} registerSuccess={registerSuccess} />;
+    return <LoginView onLoginSuccess={handleLogin} onShowRegister={() => setShowRegister(true)} />;
   }
 
   const allBarang = getBarang();
@@ -108,7 +164,7 @@ export default function App() {
     return (
       <CetakSuratView
         loanId={loanId}
-        onBack={() => setActiveTab("peminjaman_saya")}
+        onBack={() => navigate("peminjaman_saya")}
       />
     );
   }
@@ -118,12 +174,14 @@ export default function App() {
   const getStatusLabel = (status: string) => {
     switch (status) {
       case 'menunggu': return 'Menunggu Verifikasi';
+      case 'menunggu_verifikasi': return 'Menunggu Verifikasi';
       case 'menunggu_surat': return 'Menunggu Surat Fisik';
       case 'disetujui': return 'Disetujui';
       case 'dipinjam': return 'Dipinjam';
       case 'selesai': return 'Selesai';
       case 'terlambat': return 'Terlambat';
       case 'ditolak': return 'Ditolak';
+      case 'dibatalkan': return 'Dibatalkan Peminjam';
       default: return status;
     }
   };
@@ -131,6 +189,7 @@ export default function App() {
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'menunggu':
+      case 'menunggu_verifikasi':
       case 'menunggu_surat':
         return 'text-amber-700';
       case 'disetujui':
@@ -139,6 +198,7 @@ export default function App() {
         return 'text-blue-700';
       case 'terlambat':
       case 'ditolak':
+      case 'dibatalkan':
         return 'text-red-600';
       default:
         return 'text-gray-500';
@@ -147,28 +207,36 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col font-sans selection:bg-[#334155]/10 selection:text-[#334155]">
+      <a href="#main-content" onClick={(event) => { event.preventDefault(); document.getElementById('main-content')?.focus(); }} className="sr-only fixed left-3 top-3 z-[100] rounded-lg bg-white px-4 py-2 text-slate-900 shadow focus:not-sr-only">Lewati ke konten utama</a>
       <Navbar
         currentUser={currentUser}
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={navigate}
         onLogout={handleLogout}
         daftarPinjamCount={totalDaftarPinjamCount}
         onOpenDaftarPinjam={() => setIsDaftarPinjamOpen(true)}
       />
 
-      <main className="flex-1 pb-16 md:pb-6">
+      {syncError && (
+        <div role="alert" className="mx-auto mt-3 flex max-w-7xl items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          <span className="flex items-center gap-2"><CloudOff className="h-4 w-4 shrink-0" />{syncError}</span>
+          <button type="button" onClick={() => void hydrateFromBackend()} className="min-h-9 px-2 font-semibold underline">Muat ulang data</button>
+          <button type="button" onClick={() => setSyncError(null)} className="min-h-9 px-2 font-semibold underline">Tutup</button>
+        </div>
+      )}
+      <main id="main-content" tabIndex={-1} className="flex-1 pb-16 md:pb-6">
         {activeTab === "dashboard" && currentUser.role !== "admin" && (
           <PeminjamDashboard
-            key={refreshKey}
+            key={currentUser.id}
             currentUser={currentUser}
-            onNavigate={setActiveTab}
+            onNavigate={navigate}
             onSelectPeminjaman={setSelectedPJMDetail}
           />
         )}
 
         {activeTab === "dashboard" && currentUser.role === "admin" && (
           <AdminDashboard
-            key={refreshKey}
+            key={currentUser.id}
             currentUser={currentUser}
             onRefresh={triggerForceRefresh}
           />
@@ -177,7 +245,6 @@ export default function App() {
         {(activeTab === "katalog" || activeTab.startsWith("barang_")) && (
           <KatalogBarang
             daftarPinjam={daftarPinjam}
-            onStartBorrow={handleStartBorrow}
             onAddDaftarPinjam={handleUpdateDaftarPinjam}
             isAdminPreview={currentUser.role === "admin"}
           />
@@ -187,33 +254,34 @@ export default function App() {
           <FormPeminjaman
             currentUser={currentUser}
             daftarPinjam={daftarPinjam}
-            clearDaftarPinjam={() => setDaftarPinjam([])}
+            clearDaftarPinjam={() => { clearDaftarPinjam(currentUser.id); setDaftarPinjam([]); }}
+            onPrintSurat={(loanId) => navigate(`cetak_surat_${loanId}`)}
             onSuccess={() => {
-              setActiveTab("peminjaman_saya");
+              navigate("peminjaman_saya");
               triggerForceRefresh();
             }}
             onCancel={() => {
-              setActiveTab("katalog");
+              navigate("katalog");
             }}
           />
         )}
 
         {activeTab === "peminjaman_saya" && (
           <PeminjamanSaya
-            key={refreshKey}
+            key={currentUser.id}
             currentUser={currentUser}
             onSelectPeminjaman={setSelectedPJMDetail}
-            onNavigate={setActiveTab}
+            onNavigate={navigate}
           />
         )}
 
         {activeTab === "cetak_template" && (
-          <CetakTemplateKosongView onBack={() => setActiveTab("peminjaman_saya")} />
+          <CetakTemplateKosongView onBack={() => navigate("peminjaman_saya")} />
         )}
 
         {activeTab === "admin_inventaris" && currentUser.role === "admin" && (
           <AdminInventaris
-            key={refreshKey}
+            key={currentUser.id}
             currentUser={currentUser}
             onRefresh={triggerForceRefresh}
           />
@@ -230,7 +298,7 @@ export default function App() {
         {activeTab === "profil_saya" && (
           <EditAkunView
             currentUser={currentUser}
-            onBack={() => setActiveTab("dashboard")}
+            onBack={() => navigate("dashboard")}
             onUserUpdate={handleUserUpdate}
           />
         )}
@@ -242,23 +310,24 @@ export default function App() {
         onClose={() => setIsDaftarPinjamOpen(false)}
         items={daftarPinjam}
         onUpdateQty={handleUpdateDaftarPinjam}
-        onProceed={() => setActiveTab("form_peminjaman")}
+        onProceed={() => navigate("form_peminjaman")}
       />
 
       {/* Loan Detail Modal */}
       {selectedPJMDetail && (
-        <div className="fixed inset-0 bg-gray-900/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl border border-gray-200 w-full max-w-md overflow-hidden flex flex-col shadow-lg animate-scale-up">
+        <div className="fixed inset-0 bg-gray-900/50 flex items-center justify-center p-4 z-50" onMouseDown={(event) => event.target === event.currentTarget && closeLoanDetail()}>
+          <div ref={loanDialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="loan-detail-title" className="bg-white rounded-2xl border border-gray-200 w-full max-w-md overflow-hidden flex flex-col shadow-lg animate-scale-up">
 
             {/* Header */}
             <div className="px-5 py-4 border-b border-gray-100 flex justify-between items-center">
               <div className="flex items-center gap-2 text-[#334155]">
                 <ClipboardList className="w-4 h-4" />
-                <span className="font-semibold text-sm text-gray-900">Rincian Transaksi Peminjaman</span>
+                <span id="loan-detail-title" className="font-semibold text-sm text-gray-900">Rincian Transaksi Peminjaman</span>
               </div>
               <button
-                onClick={() => setSelectedPJMDetail(null)}
-                className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-700 transition cursor-pointer"
+                onClick={closeLoanDetail}
+                aria-label="Tutup rincian peminjaman"
+                className="min-h-11 min-w-11 p-2 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-gray-700 transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -270,11 +339,11 @@ export default function App() {
               {/* Code + Status */}
               <div className="flex justify-between items-center bg-gray-50 p-3 rounded-lg border border-gray-100">
                 <div>
-                  <span className="text-xs text-gray-400 font-medium block">Kode Transaksi</span>
+                  <span className="text-xs text-gray-500 font-medium block">Kode Transaksi</span>
                   <span className="font-semibold text-[#334155] text-base">{selectedPJMDetail.kode}</span>
                 </div>
                 <div className="text-right">
-                  <span className="text-xs text-gray-400 font-medium block">Status</span>
+                  <span className="text-xs text-gray-500 font-medium block">Status</span>
                   <span className={`text-xs font-semibold block mt-0.5 ${getStatusColor(selectedPJMDetail.status)}`}>
                     {getStatusLabel(selectedPJMDetail.status)}
                   </span>
@@ -286,7 +355,7 @@ export default function App() {
                 <p className="font-medium text-gray-900">
                   Pemohon: {selectedPJMDetail.peminjam_nama}
                 </p>
-                <p className="text-xs text-gray-400">
+                <p className="text-xs text-gray-500">
                   {selectedPJMDetail.peminjam_kelas} · {selectedPJMDetail.peminjam_role.toUpperCase()}
                 </p>
                 <p className="text-xs text-gray-600 mt-1.5 leading-snug">
@@ -296,12 +365,12 @@ export default function App() {
 
               {/* Items */}
               <div className="space-y-1.5">
-                <span className="text-xs text-gray-400 font-medium block uppercase tracking-wide">Inventaris yang Dipinjam:</span>
+                <span className="text-xs text-gray-500 font-medium block uppercase tracking-wide">Inventaris yang Dipinjam:</span>
                 {selectedPJMDetail.items.map((it, idx) => {
                   const match = allBarang.find((b) => b.id === it.barang_id);
                   return (
                     <div key={idx} className="flex justify-between items-center p-2.5 rounded-lg bg-gray-50 border border-gray-100">
-                      <span className="font-medium text-gray-800">{match ? match.nama : "Barang"}</span>
+                      <span className="font-medium text-gray-800">{it.barang_nama || match?.nama || 'Barang'}</span>
                       <span className="font-semibold text-[#334155]">×{it.jumlah} Unit</span>
                     </div>
                   );
@@ -311,11 +380,11 @@ export default function App() {
               {/* Dates */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="p-2.5 border border-gray-100 rounded-lg bg-gray-50">
-                  <span className="text-xs text-gray-400 block font-medium uppercase tracking-wide">Ambil Barang</span>
+                  <span className="text-xs text-gray-500 block font-medium uppercase tracking-wide">Ambil Barang</span>
                   <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{selectedPJMDetail.tgl_mulai}</span>
                 </div>
                 <div className="p-2.5 border border-gray-100 rounded-lg bg-gray-50">
-                  <span className="text-xs text-gray-400 block font-medium uppercase tracking-wide">Harus Kembali</span>
+                  <span className="text-xs text-gray-500 block font-medium uppercase tracking-wide">Harus Kembali</span>
                   <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{selectedPJMDetail.tgl_kembali_rencana}</span>
                 </div>
               </div>
@@ -323,7 +392,7 @@ export default function App() {
               {/* Notes */}
               {selectedPJMDetail.catatan_peminjam && (
                 <div className="p-3 bg-white rounded-lg border border-gray-100">
-                  <span className="font-medium text-gray-400 block text-xs uppercase tracking-wide mb-1">Catatan Tambahan Siswa:</span>
+                  <span className="font-medium text-gray-500 block text-xs uppercase tracking-wide mb-1">Catatan Tambahan Siswa:</span>
                   <p className="text-gray-600 text-sm leading-snug">{selectedPJMDetail.catatan_peminjam}</p>
                 </div>
               )}
@@ -339,7 +408,7 @@ export default function App() {
             {/* Footer */}
             <div className="p-4 bg-gray-50 border-t border-gray-100 flex justify-end">
               <button
-                onClick={() => setSelectedPJMDetail(null)}
+                onClick={closeLoanDetail}
                 className="px-4 py-2 bg-white hover:bg-gray-100 border border-gray-200 text-gray-700 text-sm font-medium rounded-lg transition cursor-pointer"
               >
                 Tutup

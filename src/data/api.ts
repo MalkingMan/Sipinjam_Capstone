@@ -1,85 +1,32 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- *
- * Klien API ke backend Express + MySQL.
- * Base URL bisa diatur lewat env VITE_API_BASE, default ke localhost:3001.
- */
-
-const API_BASE =
-  ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE) ||
-  'http://localhost:3001';
-
-export interface BootstrapData {
-  users?: unknown[];
-  kategori?: unknown[];
-  barang?: unknown[];
-  peminjaman?: unknown[];
-  pengaturan?: unknown | null;
+const API_BASE = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE || '';
+export class ApiError extends Error {
+  constructor(message: string, public status: number) { super(message); }
 }
-
-/** Ambil seluruh data awal dari backend dalam satu panggilan. */
-export async function apiBootstrap(): Promise<BootstrapData> {
-  const res = await fetch(`${API_BASE}/api/bootstrap`);
-  if (!res.ok) throw new Error(`Bootstrap gagal: HTTP ${res.status}`);
-  return res.json();
-}
-
-/**
- * Kirim koleksi/data ke backend (bulk replace). Fire-and-forget:
- * error hanya dicatat ke console agar tidak memblokir UI (data lokal tetap aman
- * tersimpan di localStorage sebagai mirror).
- */
-export interface RegisterPayload {
-  nis_nip: string;
-  nama: string;
-  email?: string;
-  kelas_jabatan: string;
-  organisasi?: string;
-  password: string;
-}
-
-export async function apiRegister(data: RegisterPayload): Promise<{ user: unknown }> {
-  const res = await fetch(`${API_BASE}/api/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((json as { error?: string }).error || `HTTP ${res.status}`);
-  return json as { user: unknown };
-}
-
-export async function apiUpdateProfile(id: string, data: {
-  nama: string;
-  email?: string;
-  kelas_jabatan: string;
-  organisasi?: string;
-  password_lama?: string;
-  password_baru?: string;
-}): Promise<{ user: unknown }> {
-  const res = await fetch(`${API_BASE}/api/users/${id}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((json as { error?: string }).error || `HTTP ${res.status}`);
-  return json as { user: unknown };
-}
-
-export async function apiPut(path: string, body: unknown): Promise<void> {
+export async function apiRequest<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 15000);
   try {
-    const res = await fetch(`${API_BASE}${path}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+    const response = await fetch(`${API_BASE}${path}`, {
+      method, credentials: 'include', signal: controller.signal,
+      headers: { 'Content-Type': 'application/json', 'X-Sipinjam-Request': '1' },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
-    if (!res.ok) {
-      const detail = await res.json().catch(() => ({}));
-      console.error(`[API] PUT ${path} gagal (HTTP ${res.status}):`, (detail as { error?: string }).error || '');
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (response.status === 401 && path !== '/api/login') window.dispatchEvent(new Event('sipinjam-session-expired'));
+      throw new ApiError(result.error || `Permintaan gagal (${response.status}).`, response.status);
     }
-  } catch (err) {
-    console.error(`[API] PUT ${path} error koneksi:`, err);
-  }
+    return result as T;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new Error('Server belum dapat dihubungi. Periksa koneksi lalu coba lagi.');
+  } finally { window.clearTimeout(timeout); }
 }
+export interface BootstrapData { users: import('../types').User[]; kategori: import('../types').Kategori[]; barang: import('../types').Barang[]; peminjaman: import('../types').Peminjaman[]; pengaturan: import('./db').PengaturanSurat | null; }
+export const apiBootstrap = () => apiRequest<BootstrapData>('/api/bootstrap');
+export const apiLogin = (nis_nip: string, password: string) => apiRequest<{ user: import('../types').User }>('/api/login', 'POST', { nis_nip, password });
+export const apiLogout = () => apiRequest('/api/logout', 'POST');
+export interface RegisterPayload { nis_nip: string; nama: string; email?: string; kelas_jabatan: string; organisasi?: string; password: string; }
+export const apiRegister = (data: RegisterPayload) => apiRequest<{ user: import('../types').User }>('/api/register', 'POST', data);
+export const apiUpdateProfile = (id: string, data: { nama: string; email?: string; kelas_jabatan: string; organisasi?: string; password_lama?: string; password_baru?: string }) => apiRequest<{ user: import('../types').User }>(`/api/users/${encodeURIComponent(id)}`, 'PATCH', data);
+export const apiRequestPasswordReset = (nis_nip: string) => apiRequest<{ message: string }>('/api/password-reset-requests', 'POST', { nis_nip });

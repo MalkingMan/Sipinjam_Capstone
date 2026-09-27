@@ -5,7 +5,6 @@
 
 import React, { useState } from 'react';
 import { User as UserType } from '../types';
-import { getUsers, saveUsers } from '../data/db';
 import { apiUpdateProfile } from '../data/api';
 import { ArrowLeft, User, Key, CheckCircle2, Info, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 
@@ -52,13 +51,11 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
   const [passError, setPassError] = useState<string | null>(null);
   const [passSuccess, setPassSuccess] = useState(false);
 
-  const inputClass = 'w-full h-11 px-3 bg-gray-50 border border-gray-300 rounded-xl text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-slate-500/30 focus:border-slate-500 focus:bg-white transition-all';
-  const inputIconClass = 'w-full h-11 pl-9 pr-10 bg-gray-50 border border-gray-300 rounded-xl text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-slate-500/30 focus:border-slate-500 focus:bg-white transition-all';
+  const inputClass = 'w-full h-11 px-3 bg-gray-50 border border-gray-300 rounded-xl text-sm text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-slate-500/30 focus:border-slate-500 focus:bg-white transition-all';
+  const inputIconClass = 'w-full h-11 pl-9 pr-10 bg-gray-50 border border-gray-300 rounded-xl text-sm text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-slate-500/30 focus:border-slate-500 focus:bg-white transition-all';
   const labelClass = 'block text-xs font-medium text-gray-600 mb-1.5';
 
   const applyUpdate = (updated: UserType) => {
-    const users = getUsers();
-    saveUsers(users.map((u) => (u.id === updated.id ? updated : u)));
     onUserUpdate(updated);
   };
 
@@ -96,7 +93,7 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
         nama: currentUser.nama, kelas_jabatan: currentUser.kelas_jabatan || '',
         password_lama: passLama, password_baru: passBaru,
       });
-      const updatedUser: UserType = { ...currentUser, ...(res.user as Partial<UserType>), password: passBaru };
+      const updatedUser: UserType = { ...currentUser, ...(res.user as Partial<UserType>) };
       applyUpdate(updatedUser);
       setPassBaru(''); setPassLama(''); setPassKonfirm('');
       setPassSuccess(true);
@@ -112,16 +109,13 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
 
       {/* Page header */}
       <div className="flex items-center gap-3 pb-4 border-b border-gray-200">
-        <button
-          type="button"
-          onClick={onBack}
-          className="p-2 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-gray-700 transition cursor-pointer"
+        <button type="button" aria-label="Kembali" onClick={onBack} className="p-2 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-gray-700 transition cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
         </button>
         <div>
           <h2 className="text-lg font-semibold text-gray-900">Edit Profil Akun</h2>
-          <p className="text-xs text-gray-400 mt-0.5">Perbarui informasi dan keamanan akun Anda</p>
+          <p className="text-xs text-gray-500 mt-0.5">Perbarui informasi dan keamanan akun Anda</p>
         </div>
       </div>
 
@@ -132,7 +126,7 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
         </div>
         <div className="flex-1 min-w-0">
           <p className="font-semibold text-gray-900 truncate">{currentUser.nama}</p>
-          <p className="text-xs text-gray-400 mt-0.5">{currentUser.role === 'guru' ? 'NIP' : 'NIS'}: {currentUser.nis_nip}</p>
+          <p className="text-xs text-gray-500 mt-0.5">{currentUser.role === 'guru' ? 'NIP' : 'NIS'}: {currentUser.nis_nip}</p>
         </div>
         <span className={`shrink-0 text-xs font-medium px-2.5 py-1 rounded-full border ${roleBadge(currentUser.role)}`}>
           {getRoleLabel(currentUser.role)}
@@ -142,19 +136,19 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
       {/* ── Informasi Akun ── */}
       <div className="bg-white border border-gray-200 rounded-2xl shadow-soft overflow-hidden">
         <div className="px-5 py-3.5 border-b border-gray-100 flex items-center gap-2">
-          <User className="w-4 h-4 text-gray-400" />
+          <User className="w-4 h-4 text-gray-500" />
           <span className="text-sm font-semibold text-gray-800">Informasi Akun</span>
         </div>
 
         <form onSubmit={handleSaveInfo} className="p-5 space-y-4">
           {infoSuccess && (
-            <div className="p-3 bg-green-50 text-xs text-green-700 border border-green-200 rounded-lg flex items-center gap-2">
+            <div role="status" aria-live="polite" className="p-3 bg-green-50 text-xs text-green-700 border border-green-200 rounded-lg flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               Informasi akun berhasil diperbarui.
             </div>
           )}
           {infoError && (
-            <div className="p-3 bg-red-50 text-xs text-red-700 border border-red-200 rounded-lg flex items-center gap-2">
+            <div role="alert" aria-live="assertive" className="p-3 bg-red-50 text-xs text-red-700 border border-red-200 rounded-lg flex items-center gap-2">
               <Info className="w-4 h-4 shrink-0" />
               {infoError}
             </div>
@@ -162,20 +156,22 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
 
           {/* NIS/NIP read-only */}
           <div>
-            <label className={labelClass}>{currentUser.role === 'guru' ? 'NIP' : 'NIS'} <span className="text-gray-400 font-normal">(tidak dapat diubah)</span></label>
+            <label htmlFor="edit_identifier" className={labelClass}>{currentUser.role === 'guru' ? 'NIP' : 'NIS'} <span className="text-gray-500 font-normal">(tidak dapat diubah)</span></label>
             <input
               type="text"
+              id="edit_identifier"
               value={currentUser.nis_nip}
               disabled
-              className="w-full h-11 px-3 bg-gray-100 border border-gray-200 rounded-xl text-sm text-gray-400 cursor-not-allowed"
+              className="w-full h-11 px-3 bg-gray-100 border border-gray-200 rounded-xl text-sm text-gray-500 cursor-not-allowed"
             />
           </div>
 
           {/* Nama */}
           <div>
-            <label className={labelClass}>Nama Lengkap <span className="text-red-500">*</span></label>
+            <label htmlFor="edit_nama" className={labelClass}>Nama Lengkap <span className="text-red-500">*</span></label>
             <input
               type="text"
+              id="edit_nama"
               value={nama}
               onChange={(e) => { setNama(e.target.value); setInfoSuccess(false); }}
               placeholder="Nama lengkap"
@@ -185,12 +181,13 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
           </div>
 
           {/* Kelas & Organisasi */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className={labelClass}>Kelas / Jabatan <span className="text-red-500">*</span></label>
+              <label htmlFor="edit_kelas" className={labelClass}>Kelas / Jabatan <span className="text-red-500">*</span></label>
               <input
                 type="text"
-                value={kelas}
+                id="edit_kelas"
+              value={kelas}
                 onChange={(e) => { setKelas(e.target.value); setInfoSuccess(false); }}
                 placeholder={currentUser.role === 'guru' ? 'Contoh: Guru Biologi' : 'Contoh: XI IPS 1'}
                 className={inputClass}
@@ -198,10 +195,11 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
               />
             </div>
             <div>
-              <label className={labelClass}>Organisasi <span className="text-xs text-gray-400 font-normal">(opsional)</span></label>
+              <label htmlFor="edit_organisasi" className={labelClass}>Organisasi <span className="text-xs text-gray-500 font-normal">(opsional)</span></label>
               <input
                 type="text"
-                value={organisasi}
+                id="edit_organisasi"
+              value={organisasi}
                 onChange={(e) => { setOrganisasi(e.target.value); setInfoSuccess(false); }}
                 placeholder="Contoh: OSIS"
                 className={inputClass}
@@ -211,9 +209,10 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
 
           {/* Email */}
           <div>
-            <label className={labelClass}>Email <span className="text-xs text-gray-400 font-normal">(opsional)</span></label>
+            <label htmlFor="edit_email" className={labelClass}>Email <span className="text-xs text-gray-500 font-normal">(opsional)</span></label>
             <input
               type="email"
+              id="edit_email"
               value={email}
               onChange={(e) => { setEmail(e.target.value); setInfoSuccess(false); }}
               placeholder="Contoh: nama@gmail.com"
@@ -238,19 +237,19 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
       {/* ── Ganti Password ── */}
       <div className="bg-white border border-gray-200 rounded-2xl shadow-soft overflow-hidden">
         <div className="px-5 py-3.5 border-b border-gray-100 flex items-center gap-2">
-          <Key className="w-4 h-4 text-gray-400" />
+          <Key className="w-4 h-4 text-gray-500" />
           <span className="text-sm font-semibold text-gray-800">Ganti Password</span>
         </div>
 
         <form onSubmit={handleGantiPassword} className="p-5 space-y-4">
           {passSuccess && (
-            <div className="p-3 bg-green-50 text-xs text-green-700 border border-green-200 rounded-lg flex items-center gap-2">
+            <div role="status" aria-live="polite" className="p-3 bg-green-50 text-xs text-green-700 border border-green-200 rounded-lg flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               Password berhasil diperbarui.
             </div>
           )}
           {passError && (
-            <div className="p-3 bg-red-50 text-xs text-red-700 border border-red-200 rounded-lg flex items-center gap-2">
+            <div role="alert" aria-live="assertive" className="p-3 bg-red-50 text-xs text-red-700 border border-red-200 rounded-lg flex items-center gap-2">
               <Info className="w-4 h-4 shrink-0" />
               {passError}
             </div>
@@ -258,20 +257,21 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
 
           {/* Password Lama */}
           <div>
-            <label className={labelClass}>Password Lama <span className="text-red-500">*</span></label>
+            <label htmlFor="edit_password_lama" className={labelClass}>Password Lama <span className="text-red-500">*</span></label>
             <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-500">
                 <Key className="w-4 h-4" />
               </div>
               <input
                 type={showLama ? 'text' : 'password'}
-                value={passLama}
+                id="edit_password_lama"
+              value={passLama}
                 onChange={(e) => { setPassLama(e.target.value); setPassSuccess(false); }}
                 placeholder="Masukkan password saat ini"
                 className={inputIconClass}
               />
-              <button type="button" onClick={() => setShowLama((v) => !v)}
-                className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600">
+              <button type="button" aria-label={showLama ? 'Sembunyikan password lama' : 'Tampilkan password lama'} onClick={() => setShowLama((v) => !v)}
+                className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-500 hover:text-gray-600">
                 {showLama ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
@@ -279,20 +279,21 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
 
           {/* Password Baru */}
           <div>
-            <label className={labelClass}>Password Baru <span className="text-red-500">*</span></label>
+            <label htmlFor="edit_password_baru" className={labelClass}>Password Baru <span className="text-red-500">*</span></label>
             <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-500">
                 <Key className="w-4 h-4" />
               </div>
               <input
                 type={showBaru ? 'text' : 'password'}
-                value={passBaru}
+                id="edit_password_baru"
+              value={passBaru}
                 onChange={(e) => { setPassBaru(e.target.value); setPassSuccess(false); }}
                 placeholder="Minimal 6 karakter"
                 className={inputIconClass}
               />
-              <button type="button" onClick={() => setShowBaru((v) => !v)}
-                className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600">
+              <button type="button" aria-label={showBaru ? 'Sembunyikan password baru' : 'Tampilkan password baru'} onClick={() => setShowBaru((v) => !v)}
+                className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-500 hover:text-gray-600">
                 {showBaru ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
@@ -300,20 +301,21 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
 
           {/* Konfirmasi Password Baru */}
           <div>
-            <label className={labelClass}>Konfirmasi Password Baru <span className="text-red-500">*</span></label>
+            <label htmlFor="edit_password_confirm" className={labelClass}>Konfirmasi Password Baru <span className="text-red-500">*</span></label>
             <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-500">
                 <Key className="w-4 h-4" />
               </div>
               <input
                 type={showKonfirm ? 'text' : 'password'}
-                value={passKonfirm}
+                id="edit_password_confirm"
+              value={passKonfirm}
                 onChange={(e) => { setPassKonfirm(e.target.value); setPassSuccess(false); }}
                 placeholder="Ulangi password baru"
                 className={`${inputIconClass} ${passKonfirm && passKonfirm !== passBaru ? 'border-red-400 focus:border-red-500' : ''}`}
               />
-              <button type="button" onClick={() => setShowKonfirm((v) => !v)}
-                className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600">
+              <button type="button" aria-label={showKonfirm ? 'Sembunyikan konfirmasi password' : 'Tampilkan konfirmasi password'} onClick={() => setShowKonfirm((v) => !v)}
+                className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-500 hover:text-gray-600">
                 {showKonfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>

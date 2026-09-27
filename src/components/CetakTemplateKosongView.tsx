@@ -13,7 +13,7 @@ export default function CetakTemplateKosongView({ onBack }: { onBack: () => void
   return (
     <div className="bg-[#E5E7EB] min-h-screen relative font-['Times_New_Roman',_Times,_serif] text-[#1a1a1a] pb-10">
       {/* Toolbar for Preview */}
-      <div className="print:hidden fixed top-4 right-4 bg-[#334155] text-white px-4 py-2.5 rounded-lg shadow-xl flex gap-3 items-center z-50 font-sans text-xs">
+      <div className="print:hidden sticky top-0 mx-2 sm:mx-4 mb-4 ml-auto w-fit max-w-[calc(100%-1rem)] flex-wrap bg-[#334155] text-white px-4 py-2.5 rounded-lg shadow-xl flex gap-3 items-center z-50 font-sans text-xs">
         <button
           onClick={onBack}
           className="flex items-center gap-1.5 hover:bg-white/10 px-2 py-1.5 rounded transition cursor-pointer"
@@ -38,7 +38,7 @@ export default function CetakTemplateKosongView({ onBack }: { onBack: () => void
       `}</style>
 
       {/* A4 Page Container */}
-      <div className="print-container bg-white mx-auto my-8 p-10 w-[21cm] min-h-[29.7cm] shadow-md relative text-[11.5pt] leading-[1.4]">
+      <div className="print-container bg-white mx-auto my-4 sm:my-8 p-4 sm:p-10 w-full max-w-[21cm] min-h-[29.7cm] shadow-md relative text-[11.5pt] leading-[1.4]">
         {/* KOP SURAT */}
         <div className="flex items-center gap-4 border-b-2 border-[#1a1a1a] pb-1 mb-1">
           <div className="w-[78px] h-[78px] border-[1.5px] border-[#1a1a1a] rounded-full flex items-center justify-center shrink-0 object-cover overflow-hidden">

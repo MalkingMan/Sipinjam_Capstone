@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
-import { hydrateFromBackend, markOverdueLoans } from './data/db';
+import { restoreSession } from './data/db';
 
 const rootEl = document.getElementById('root')!;
 
@@ -17,8 +17,7 @@ rootEl.innerHTML = `
 
 async function boot() {
   // Sinkronkan localStorage dari backend (sumber kebenaran), lalu evaluasi keterlambatan.
-  await hydrateFromBackend();
-  markOverdueLoans();
+  await restoreSession();
 
   createRoot(rootEl).render(
     <StrictMode>

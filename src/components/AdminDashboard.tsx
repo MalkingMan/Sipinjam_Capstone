@@ -3,10 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { User, Peminjaman, Barang } from '../types';
-import { getPeminjaman, getBarang, savePeminjaman, saveBarang } from '../data/db';
+import { getPeminjaman, getBarang, actOnLoan, LoanAction, hydrateFromBackend } from '../data/db';
 import { fmtTgl } from '../utils';
+import { getLocalDateString } from '../dateAvailability';
+import ConfirmDialog from './ConfirmDialog';
+import { useAccessibleDialog } from '../useAccessibleDialog';
 import { Clock, Boxes, AlertTriangle, Database, Check, X, Info, User as UserIcon, MessageSquare, RefreshCw, ClipboardList } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -15,36 +18,49 @@ interface AdminDashboardProps {
   onRefresh: () => void;
 }
 
-type BottomTab = 'menunggu' | 'dipinjam' | 'selesai' | 'semua';
+type BottomTab = 'menunggu' | 'disetujui' | 'dipinjam' | 'selesai' | 'semua';
 
 export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboardProps) {
   const [selectedLoan, setSelectedLoan] = useState<Peminjaman | null>(null);
   const [activeListTab, setActiveListTab] = useState<BottomTab>('menunggu');
   const [adminNote, setAdminNote] = useState('');
   const [returnConditions, setReturnConditions] = useState<Record<string, 'baik' | 'rusak_ringan' | 'rusak_berat' | 'hilang'>>({});
-  const [returnNote, setReturnNote] = useState('');
+  const [returnNotes, setReturnNotes] = useState<Record<string, string>>({});
   const [isRejecting, setIsRejecting] = useState(false);
   const [isReturning, setIsReturning] = useState(false);
   const [detailLoan, setDetailLoan] = useState<Peminjaman | null>(null);
+  const [confirmation, setConfirmation] = useState<{ type: 'approve' | 'deliver'; loanId: string } | null>(null);
+  const busyRef = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const closeReturnDialog = useCallback(() => { if (!busyRef.current) setIsReturning(false); }, []);
+  const closeDetailDialog = useCallback(() => setDetailLoan(null), []);
+  const returnDialogRef = useAccessibleDialog<HTMLDivElement>(isReturning, closeReturnDialog);
+  const detailDialogRef = useAccessibleDialog<HTMLDivElement>(Boolean(detailLoan), closeDetailDialog);
 
   const allLoans = getPeminjaman();
   const allBarang = getBarang();
 
-  const pendingCount = allLoans.filter((l) => l.status === 'menunggu_surat' || l.status === 'menunggu').length;
+  const pendingCount = allLoans.filter((l) => l.status === 'menunggu_surat' || l.status === 'menunggu_verifikasi' || l.status === 'menunggu').length;
   const activeCount = allLoans.filter((l) => l.status === 'dipinjam').length;
   const overdueCount = allLoans.filter((l) => l.status === 'terlambat').length;
   const approvedCount = allLoans.filter((l) => l.status === 'disetujui').length;
-  const doneCount = allLoans.filter((l) => l.status === 'selesai' || l.status === 'ditolak').length;
+  const doneCount = allLoans.filter((l) => l.status === 'selesai' || l.status === 'ditolak' || l.status === 'dibatalkan').length;
   const totalItemCount = allBarang.length;
 
   const getFilteredLoans = () => {
     switch (activeListTab) {
       case 'menunggu':
-        return allLoans.filter((l) => l.status === 'menunggu_surat' || l.status === 'menunggu').sort((a,b) => new Date(b.tgl_pengajuan).getTime() - new Date(a.tgl_pengajuan).getTime());
+        return allLoans
+          .filter((l) => l.status === 'menunggu_surat' || l.status === 'menunggu_verifikasi' || l.status === 'menunggu')
+          .sort((a, b) => {
+            const priorityDifference = Number(b.peminjam_role === 'guru') - Number(a.peminjam_role === 'guru');
+            return priorityDifference || new Date(a.tgl_pengajuan).getTime() - new Date(b.tgl_pengajuan).getTime();
+          });
       case 'dipinjam':
         return allLoans.filter((l) => l.status === 'dipinjam' || l.status === 'terlambat' || l.status === 'disetujui');
       case 'selesai':
-        return allLoans.filter((l) => l.status === 'selesai' || l.status === 'ditolak');
+        return allLoans.filter((l) => l.status === 'selesai' || l.status === 'ditolak' || l.status === 'dibatalkan');
       default:
         return allLoans;
     }
@@ -52,75 +68,35 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
 
   const filteredLoans = getFilteredLoans();
 
-  const handleApprove = (loanId: string) => {
-    const loans = getPeminjaman();
-    const targetLoanIndex = loans.findIndex((l) => l.id === loanId);
-    if (targetLoanIndex === -1) return;
-
-    // Stok sudah direservasi (dikurangi) sejak pengajuan dibuat, sehingga
-    // persetujuan cukup mengubah status tanpa mengurangi stok lagi.
-    const response = confirm('Setujui peminjaman ini? Status barang akan ditandai "DISETUJUI & Siap Diambil".');
-    if (!response) return;
-
-    loans[targetLoanIndex].status = 'disetujui';
-    loans[targetLoanIndex].catatan_admin = adminNote.trim() || 'Disetujui oleh Tata Usaha.';
-    loans[targetLoanIndex].approver_id = currentUser.id;
-
-    savePeminjaman(loans);
-    setAdminNote('');
-    setSelectedLoan(null);
-    onRefresh();
+  const performAction = async (loanId: string, action: LoanAction) => {
+    if (busyRef.current) return;
+    const loan = selectedLoan?.id === loanId ? selectedLoan : getPeminjaman().find(l => l.id === loanId);
+    if (!loan) return;
+    busyRef.current = true; setBusy(true); setActionError('');
+    try {
+      const items = action === 'return' ? loan.items.map(i => ({ ...i, kondisi_kembali: returnConditions[i.barang_id] || 'baik', catatan_kondisi: returnNotes[i.barang_id]?.trim() })) : undefined;
+      const result = await actOnLoan(loan, action, adminNote.trim(), items);
+      setSelectedLoan(action === 'confirm_letter' ? result.loan : null);
+      setAdminNote(''); setIsRejecting(false); setConfirmation(null);
+      if (action === 'return') { setIsReturning(false); setReturnConditions({}); setReturnNotes({}); }
+      onRefresh();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Tindakan belum tersimpan.');
+      await hydrateFromBackend();
+      const latest = getPeminjaman().find(l => l.id === loanId);
+      if (latest) setSelectedLoan(latest);
+    } finally { busyRef.current = false; setBusy(false); }
   };
-
-  const handleReject = (loanId: string) => {
-    if (!adminNote.trim()) {
-      alert('Harap masukkan alasan penolakan pada kolom catatan admin.');
-      return;
-    }
-
-    const loans = getPeminjaman();
-    const barangList = getBarang();
-    const targetLoanIndex = loans.findIndex((l) => l.id === loanId);
-    if (targetLoanIndex === -1) return;
-
-    // Lepaskan kembali stok yang sempat direservasi saat pengajuan dibuat.
-    const releasedBarang = barangList.map((b) => {
-      const item = loans[targetLoanIndex].items.find((it) => it.barang_id === b.id);
-      if (item) {
-        return { ...b, stok_tersedia: Math.min(b.stok_total, b.stok_tersedia + item.jumlah) };
-      }
-      return b;
-    });
-
-    loans[targetLoanIndex].status = 'ditolak';
-    loans[targetLoanIndex].catatan_admin = adminNote.trim();
-    loans[targetLoanIndex].approver_id = currentUser.id;
-
-    savePeminjaman(loans);
-    saveBarang(releasedBarang);
-    setAdminNote('');
-    setIsRejecting(false);
-    setSelectedLoan(null);
-    onRefresh();
-  };
-
-  const handleDeliverToPeminjam = (loanId: string) => {
-    const loans = getPeminjaman();
-    const index = loans.findIndex(l => l.id === loanId);
-    if (index === -1) return;
-    const response = confirm('Konfirmasi barang sudah diambil peminjam? Status akan berubah menjadi "DIPINJAM".');
-    if (!response) return;
-    loans[index].status = 'dipinjam';
-    savePeminjaman(loans);
-    setSelectedLoan(null);
-    onRefresh();
-  };
+  const handleApprove = (id: string) => performAction(id, 'approve');
+  const handleConfirmPhysicalLetter = (id: string) => performAction(id, 'confirm_letter');
+  const handleReject = (id: string) => performAction(id, 'reject');
+  const handleDeliverToPeminjam = (id: string) => performAction(id, 'deliver');
 
   const openReturnForm = (loan: Peminjaman) => {
     const init: Record<string, 'baik' | 'rusak_ringan' | 'rusak_berat' | 'hilang'> = {};
     loan.items.forEach((it) => { init[it.barang_id] = 'baik'; });
     setReturnConditions(init);
-    setReturnNote('');
+    setReturnNotes({});
     setIsReturning(true);
   };
 
@@ -137,12 +113,14 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
   const getStatusLabel = (status: Peminjaman['status']) => {
     switch (status) {
       case 'menunggu_surat': return 'Menunggu Surat';
+      case 'menunggu_verifikasi': return 'Menunggu Verifikasi';
       case 'menunggu': return 'Menunggu Verifikasi';
       case 'disetujui': return 'Disetujui';
       case 'dipinjam': return 'Dipinjam';
       case 'selesai': return 'Selesai';
       case 'terlambat': return 'Terlambat';
       case 'ditolak': return 'Ditolak';
+      case 'dibatalkan': return 'Dibatalkan Peminjam';
       default: return status;
     }
   };
@@ -150,11 +128,13 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
   const getStatusBadgeClass = (status: Peminjaman['status']) => {
     switch (status) {
       case 'menunggu_surat':
+      case 'menunggu_verifikasi':
       case 'menunggu': return 'bg-amber-50 text-amber-700 border border-amber-100';
       case 'disetujui': return 'bg-green-50 text-green-700 border border-green-100';
       case 'dipinjam': return 'bg-blue-50 text-blue-700 border border-blue-100';
       case 'terlambat':
       case 'ditolak': return 'bg-red-50 text-red-700 border border-red-100';
+      case 'dibatalkan': return 'bg-gray-100 text-gray-600 border border-gray-200';
       case 'selesai':
       default: return 'bg-gray-100 text-gray-600 border border-gray-200';
     }
@@ -180,58 +160,12 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
     }
   };
 
-  const handleReturnConfirm = (loanId: string) => {
-    const loans = getPeminjaman();
-    const barangList = getBarang();
-    const targetLoanIndex = loans.findIndex((l) => l.id === loanId);
-    if (targetLoanIndex === -1) return;
-
-    const targetLoan = loans[targetLoanIndex];
-
-    const updatedBarang = barangList.map((b) => {
-      const returnedItem = targetLoan.items.find((it) => it.barang_id === b.id);
-      if (returnedItem) {
-        const cond = returnConditions[b.id] || 'baik';
-        // Rusak berat & hilang ditarik dari peredaran: stok_total berkurang,
-        // tidak dikembalikan ke stok_tersedia. Baik & rusak ringan kembali.
-        const isWriteOff = cond === 'hilang' || cond === 'rusak_berat';
-        const stockToIncrease = isWriteOff ? 0 : returnedItem.jumlah;
-        const totalStockDelta = isWriteOff ? -returnedItem.jumlah : 0;
-        const newTotal = Math.max(0, b.stok_total + totalStockDelta);
-        return {
-          ...b,
-          stok_total: newTotal,
-          stok_tersedia: Math.min(newTotal, b.stok_tersedia + stockToIncrease)
-        };
-      }
-      return b;
-    });
-
-    const ringkasan = targetLoan.items.map((it) => {
-      const nama = allBarang.find((b) => b.id === it.barang_id)?.nama || 'Barang';
-      return `${nama}: ${condLabel(returnConditions[it.barang_id] || 'baik')}`;
-    }).join('; ');
-
-    loans[targetLoanIndex].status = 'selesai';
-    loans[targetLoanIndex].tgl_kembali_aktual = new Date().toISOString().split('T')[0];
-    loans[targetLoanIndex].catatan_admin = `Kondisi pengembalian — ${ringkasan}.${returnNote.trim() ? ' Catatan: ' + returnNote.trim() : ''}`;
-    loans[targetLoanIndex].items = targetLoan.items.map((it) => ({
-      ...it,
-      kondisi_kembali: returnConditions[it.barang_id] || 'baik',
-      catatan_kondisi: returnNote.trim()
-    }));
-
-    savePeminjaman(loans);
-    saveBarang(updatedBarang);
-    setReturnNote('');
-    setReturnConditions({});
-    setIsReturning(false);
-    setSelectedLoan(null);
-    onRefresh();
-  };
+  const handleReturnConfirm = (id: string) => performAction(id, 'return');
 
   return (
     <div id="admin_dashboard" className="p-4 md:p-6 max-w-7xl mx-auto space-y-6 font-sans">
+      {busy && <p role="status">Menyimpan perubahan…</p>}
+      {actionError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-700">{actionError}</p>}
 
       {/* Title */}
       <div>
@@ -242,40 +176,40 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
       {/* KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl border border-gray-200 shadow-soft p-4" style={{ borderTop: '2px solid #F59E0B' }}>
-          <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Menunggu Approval</p>
+          <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Menunggu Approval</p>
           <div className="flex items-center justify-between mt-3">
-            <span className={`text-3xl font-bold leading-none ${pendingCount > 0 ? 'text-[#B45309]' : 'text-gray-400'}`}>{pendingCount}</span>
-            <span className={`p-2 rounded-lg ${pendingCount > 0 ? 'bg-amber-50 text-[#B45309]' : 'bg-gray-50 text-gray-400'}`}>
+            <span className={`text-3xl font-bold leading-none ${pendingCount > 0 ? 'text-[#B45309]' : 'text-gray-500'}`}>{pendingCount}</span>
+            <span className={`p-2 rounded-lg ${pendingCount > 0 ? 'bg-amber-50 text-[#B45309]' : 'bg-gray-50 text-gray-500'}`}>
               <Clock className="w-4 h-4" />
             </span>
           </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-gray-200 shadow-soft p-4" style={{ borderTop: '2px solid #334155' }}>
-          <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Aktif Dipinjam</p>
+          <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Aktif Dipinjam</p>
           <div className="flex items-center justify-between mt-3">
-            <span className={`text-3xl font-bold leading-none ${activeCount > 0 ? 'text-[#334155]' : 'text-gray-400'}`}>{activeCount}</span>
-            <span className={`p-2 rounded-lg ${activeCount > 0 ? 'bg-blue-50 text-[#334155]' : 'bg-gray-50 text-gray-400'}`}>
+            <span className={`text-3xl font-bold leading-none ${activeCount > 0 ? 'text-[#334155]' : 'text-gray-500'}`}>{activeCount}</span>
+            <span className={`p-2 rounded-lg ${activeCount > 0 ? 'bg-blue-50 text-[#334155]' : 'bg-gray-50 text-gray-500'}`}>
               <Boxes className="w-4 h-4" />
             </span>
           </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-gray-200 shadow-soft p-4" style={{ borderTop: `2px solid ${overdueCount > 0 ? '#B91C1C' : '#E5E7EB'}` }}>
-          <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Terlambat Kembali</p>
+          <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Terlambat Kembali</p>
           <div className="flex items-center justify-between mt-3">
-            <span className={`text-3xl font-bold leading-none ${overdueCount > 0 ? 'text-[#B91C1C]' : 'text-gray-400'}`}>{overdueCount}</span>
-            <span className={`p-2 rounded-lg ${overdueCount > 0 ? 'bg-red-50 text-[#B91C1C]' : 'bg-gray-50 text-gray-400'}`}>
+            <span className={`text-3xl font-bold leading-none ${overdueCount > 0 ? 'text-[#B91C1C]' : 'text-gray-500'}`}>{overdueCount}</span>
+            <span className={`p-2 rounded-lg ${overdueCount > 0 ? 'bg-red-50 text-[#B91C1C]' : 'bg-gray-50 text-gray-500'}`}>
               <AlertTriangle className="w-4 h-4" />
             </span>
           </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-gray-200 shadow-soft p-4" style={{ borderTop: '2px solid #16A34A' }}>
-          <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Total Ragam Barang</p>
+          <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Total Ragam Barang</p>
           <div className="flex items-center justify-between mt-3">
-            <span className={`text-3xl font-bold leading-none ${totalItemCount > 0 ? 'text-[#16A34A]' : 'text-gray-400'}`}>{totalItemCount}</span>
-            <span className={`p-2 rounded-lg ${totalItemCount > 0 ? 'bg-green-50 text-[#16A34A]' : 'bg-gray-50 text-gray-400'}`}>
+            <span className={`text-3xl font-bold leading-none ${totalItemCount > 0 ? 'text-[#16A34A]' : 'text-gray-500'}`}>{totalItemCount}</span>
+            <span className={`p-2 rounded-lg ${totalItemCount > 0 ? 'bg-green-50 text-[#16A34A]' : 'bg-gray-50 text-gray-500'}`}>
               <Database className="w-4 h-4" />
             </span>
           </div>
@@ -306,7 +240,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                   activeListTab === 'dipinjam' ? 'bg-[#334155] text-white' : 'text-gray-600 hover:bg-gray-100'
                 }`}
               >
-                Dipinjam/Terlambat ({activeCount + overdueCount + approvedCount})
+                Siap Diambil/Dipinjam/Terlambat ({approvedCount + activeCount + overdueCount})
               </button>
               <button
                 onClick={() => { setActiveListTab('selesai'); setSelectedLoan(null); }}
@@ -314,7 +248,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                   activeListTab === 'selesai' ? 'bg-[#334155] text-white' : 'text-gray-600 hover:bg-gray-100'
                 }`}
               >
-                Selesai/Ditolak ({doneCount})
+                Selesai/Ditolak/Dibatalkan ({doneCount})
               </button>
             </div>
           </div>
@@ -322,17 +256,27 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
           {/* List */}
           {filteredLoans.length === 0 ? (
             <div className="bg-white border border-gray-200 rounded-xl p-12 text-center">
-              <div className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-3 text-gray-400">
+              <div className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-3 text-gray-500">
                 <ClipboardList className="w-5 h-5" />
               </div>
               <p className="font-semibold text-gray-900 text-sm">Tidak ada transaksi</p>
-              <p className="text-xs text-gray-400 mt-1">Daftar kosong untuk filter saat ini.</p>
+              <p className="text-xs text-gray-500 mt-1">Daftar kosong untuk filter saat ini.</p>
             </div>
           ) : (
             <div className="bg-white rounded-2xl border border-gray-200 shadow-soft overflow-hidden">
               {filteredLoans.map((loan) => (
                 <div
                   key={loan.id}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      setSelectedLoan(loan);
+                      setIsRejecting(false);
+                      setIsReturning(false);
+                    }
+                  }}
                   onClick={() => { setSelectedLoan(loan); setIsRejecting(false); setIsReturning(false); }}
                   className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer border-b border-gray-100 last:border-b-0 transition-colors ${
                     selectedLoan?.id === loan.id ? 'bg-blue-50/40' : 'hover:bg-gray-50'
@@ -341,11 +285,12 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-xs text-gray-900">{loan.kode}</span>
-                      <span className="text-xs text-gray-400">{fmtTgl(loan.tgl_pengajuan)}</span>
+                      <span className="text-xs text-gray-500">{fmtTgl(loan.tgl_pengajuan)}</span>
+                      {loan.peminjam_role === 'guru' && <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[10px] font-semibold text-violet-700">Prioritas Guru</span>}
                     </div>
                     <div>
                       <p className="text-xs font-medium text-gray-700 line-clamp-1">{loan.keperluan}</p>
-                      <p className="text-xs text-gray-400">
+                      <p className="text-xs text-gray-500">
                         {loan.peminjam_nama} · {loan.peminjam_kelas}
                       </p>
                     </div>
@@ -354,7 +299,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                         const itemData = allBarang.find(b => b.id === it.barang_id);
                         return (
                           <span key={idx} className="bg-gray-100 text-gray-600 border border-gray-200 text-xs px-1.5 py-0.5 rounded">
-                            {itemData ? itemData.nama : 'Barang'} (×{it.jumlah})
+                            {it.barang_nama || itemData?.nama || 'Barang'} (×{it.jumlah})
                           </span>
                         );
                       })}
@@ -362,7 +307,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                   </div>
 
                   <div className="flex items-center gap-2 sm:justify-end shrink-0" onClick={(e) => e.stopPropagation()}>
-                    {(loan.status === 'menunggu' || loan.status === 'menunggu_surat') ? (
+                    {(loan.status === 'menunggu' || loan.status === 'menunggu_verifikasi') ? (
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => { setSelectedLoan(loan); setIsRejecting(false); setIsReturning(false); }}
@@ -371,7 +316,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                           Detail
                         </button>
                         <button
-                          onClick={() => handleApprove(loan.id)}
+                          onClick={() => setConfirmation({ type: 'approve', loanId: loan.id })}
                           className="bg-[#16A34A] hover:bg-[#15803D] text-white font-medium text-xs px-3 py-1.5 rounded-lg transition-all cursor-pointer"
                         >
                           Setujui
@@ -379,11 +324,14 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                       </div>
                     ) : (
                       <>
+                        {loan.status === 'menunggu_surat' && (
+                          <span className="bg-amber-50 text-amber-800 text-xs font-medium px-2.5 py-0.5 rounded-full">Menunggu Surat Fisik</span>
+                        )}
                         {loan.status === 'disetujui' && (
                           <div className="flex items-center gap-2">
                             <span className="bg-green-50 text-green-700 text-xs font-medium px-2.5 py-0.5 rounded-full">Belum Diambil</span>
                             <button
-                              onClick={() => handleDeliverToPeminjam(loan.id)}
+                              onClick={() => setConfirmation({ type: 'deliver', loanId: loan.id })}
                               className="bg-[#334155] hover:bg-[#1E293B] text-white font-medium text-xs px-3 py-1.5 rounded-lg transition-all cursor-pointer"
                             >
                               Sudah Diambil
@@ -428,12 +376,12 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
               {/* Panel Header */}
               <div className="flex justify-between items-start pb-3 border-b border-gray-100">
                 <div>
-                  <span className="text-xs font-medium text-gray-400 block">Administrasi Pengajuan</span>
+                  <span className="text-xs font-medium text-gray-500 block">Administrasi Pengajuan</span>
                   <span className="font-semibold text-sm text-[#334155]">{selectedLoan.kode}</span>
                 </div>
                 <button
                   onClick={() => { setSelectedLoan(null); setIsRejecting(false); setIsReturning(false); }}
-                  className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-700 transition"
+                  className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-gray-700 transition"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -452,21 +400,21 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                 {/* User */}
                 <div className="p-3 bg-gray-50 rounded-lg border border-gray-100 space-y-1">
                   <div className="flex items-center gap-1.5">
-                    <UserIcon className="w-4 h-4 text-gray-400" />
+                    <UserIcon className="w-4 h-4 text-gray-500" />
                     <span className="font-medium text-gray-800">{selectedLoan.peminjam_nama}</span>
                   </div>
-                  <p className="text-xs text-gray-400">{selectedLoan.peminjam_kelas} · {selectedLoan.peminjam_role.toUpperCase()}</p>
+                  <p className="text-xs text-gray-500">{selectedLoan.peminjam_kelas} · {selectedLoan.peminjam_role.toUpperCase()}</p>
                   <p className="text-xs text-gray-600 mt-1 leading-snug">"{selectedLoan.keperluan}"</p>
                 </div>
 
                 {/* Dates */}
                 <div className="flex justify-between items-center bg-gray-50 p-2.5 rounded-lg border border-gray-100">
                   <div>
-                    <span className="text-[10px] text-gray-400 block font-medium uppercase">Mulai Pinjam</span>
+                    <span className="text-[10px] text-gray-500 block font-medium uppercase">Mulai Pinjam</span>
                     <span className="font-semibold text-gray-700">{fmtTgl(selectedLoan.tgl_mulai)}</span>
                   </div>
                   <div className="text-right">
-                    <span className="text-[10px] text-gray-400 block font-medium uppercase">Rencana Kembali</span>
+                    <span className="text-[10px] text-gray-500 block font-medium uppercase">Rencana Kembali</span>
                     <span className="font-semibold text-gray-700">{fmtTgl(selectedLoan.tgl_kembali_rencana)}</span>
                   </div>
                 </div>
@@ -481,13 +429,13 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
 
                 {/* Items */}
                 <div>
-                  <span className="text-xs text-gray-400 font-medium block uppercase tracking-wide mb-1.5">Barang & Kuantitas:</span>
+                  <span className="text-xs text-gray-500 font-medium block uppercase tracking-wide mb-1.5">Barang & Kuantitas:</span>
                   <div className="space-y-1.5">
                     {selectedLoan.items.map((it, idx) => {
                       const matchBarang = allBarang.find(b => b.id === it.barang_id);
                       return (
                         <div key={idx} className="flex justify-between items-center p-2 rounded-lg bg-gray-50 border border-gray-100">
-                          <span className="font-medium text-gray-700">{matchBarang ? matchBarang.nama : 'Barang'}</span>
+                          <span className="font-medium text-gray-700">{it.barang_nama || matchBarang?.nama || 'Barang'}</span>
                           <span className="font-semibold text-[#334155]">×{it.jumlah} unit</span>
                         </div>
                       );
@@ -495,12 +443,27 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                   </div>
                 </div>
 
+                {/* Surat fisik harus diterima sebelum pengajuan dapat diverifikasi. */}
+                {selectedLoan.status === 'menunggu_surat' && (
+                  <div className="pt-3 border-t border-gray-100 space-y-2">
+                    <p className="text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-lg p-3">
+                      Menunggu surat fisik dari peminjam. Setelah diterima, lanjutkan ke tahap verifikasi.
+                    </p>
+                    <button
+                      onClick={() => handleConfirmPhysicalLetter(selectedLoan.id)}
+                      className="w-full py-2 bg-[#334155] text-white font-medium rounded-lg hover:bg-[#1E293B] transition cursor-pointer text-xs"
+                    >
+                      Konfirmasi Surat Fisik Diterima
+                    </button>
+                  </div>
+                )}
+
                 {/* PENDING APPROVAL */}
-                {(selectedLoan.status === 'menunggu' || selectedLoan.status === 'menunggu_surat') && (
+                {(selectedLoan.status === 'menunggu' || selectedLoan.status === 'menunggu_verifikasi') && (
                   <div className="pt-3 border-t border-gray-100 space-y-3">
                     {isRejecting ? (
                       <div className="space-y-3">
-                        <label className="block text-xs font-medium text-red-600">Alasan Penolakan (Wajib):</label>
+                        <label htmlFor="admin-rejection-reason" className="block text-xs font-medium text-red-600">Alasan Penolakan (Wajib):</label>
                         <textarea
                           rows={2}
                           placeholder="Masukkan alasan mengapa peminjaman ditolak..."
@@ -517,7 +480,8 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                           </button>
                           <button
                             onClick={() => handleReject(selectedLoan.id)}
-                            className="flex-1 py-1.5 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg text-xs cursor-pointer"
+                            disabled={!adminNote.trim()}
+                            className="flex-1 py-1.5 bg-red-600 hover:bg-red-700 disabled:bg-red-300 text-white font-medium rounded-lg text-xs cursor-pointer disabled:cursor-not-allowed"
                           >
                             Konfirmasi Tolak
                           </button>
@@ -526,7 +490,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                     ) : (
                       <>
                         <div className="space-y-1">
-                          <label htmlFor="admin_note" className="block text-xs font-medium text-gray-400 uppercase tracking-wide">Catatan (Opsional):</label>
+                          <label htmlFor="admin_note" className="block text-xs font-medium text-gray-500 uppercase tracking-wide">Catatan (Opsional):</label>
                           <input
                             id="admin_note"
                             type="text"
@@ -545,7 +509,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                             Tolak
                           </button>
                           <button
-                            onClick={() => handleApprove(selectedLoan.id)}
+                            onClick={() => setConfirmation({ type: 'approve', loanId: selectedLoan.id })}
                             className="flex-1 py-2 bg-[#16A34A] text-white font-medium rounded-lg hover:bg-[#15803D] transition-all cursor-pointer flex items-center justify-center gap-1 text-xs"
                           >
                             <Check className="w-3.5 h-3.5" />
@@ -566,7 +530,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                     </p>
                     <p className="text-gray-500">Siswa/Guru bersangkutan siap mengambil inventaris fisik.</p>
                     <button
-                      onClick={() => handleDeliverToPeminjam(selectedLoan.id)}
+                      onClick={() => setConfirmation({ type: 'deliver', loanId: selectedLoan.id })}
                       className="w-full py-2 bg-[#334155] text-white font-medium rounded-lg hover:bg-[#1E293B] transition cursor-pointer mt-1 text-xs"
                     >
                       Konfirmasi Barang Sudah Diambil
@@ -592,7 +556,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                   <div className="p-3 bg-gray-50 border border-gray-200 rounded-lg text-xs space-y-1">
                     <span className="font-medium text-gray-500 block uppercase tracking-wide text-[10px]">Rincian Pengembalian:</span>
                     <p className="font-medium text-gray-700">{selectedLoan.catatan_admin}</p>
-                    <p className="text-xs text-gray-400 mt-1">Tanggal Dikembalikan: {fmtTgl(selectedLoan.tgl_kembali_aktual)}</p>
+                    <p className="text-xs text-gray-500 mt-1">Tanggal Dikembalikan: {fmtTgl(selectedLoan.tgl_kembali_aktual)}</p>
                   </div>
                 )}
 
@@ -607,23 +571,43 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
             </div>
           ) : (
             <div className="bg-white rounded-xl border border-dashed border-gray-200 p-8 text-center space-y-3">
-              <div className="w-10 h-10 bg-gray-100 text-gray-400 rounded-full flex items-center justify-center mx-auto">
+              <div className="w-10 h-10 bg-gray-100 text-gray-500 rounded-full flex items-center justify-center mx-auto">
                 <Info className="w-5 h-5" />
               </div>
               <p className="font-semibold text-gray-900 text-xs">Pilih transaksi dari daftar</p>
-              <p className="text-xs text-gray-400 leading-normal">Gunakan side panel untuk menyetujui, menolak, atau mencatat serah terima barang.</p>
+              <p className="text-xs text-gray-500 leading-normal">Gunakan side panel untuk menyetujui, menolak, atau mencatat serah terima barang.</p>
             </div>
           )}
         </div>
       </div>
 
+      <ConfirmDialog
+        error={actionError}
+        isOpen={confirmation !== null}
+        title={confirmation?.type === 'approve' ? 'Setujui peminjaman?' : 'Konfirmasi barang diambil?'}
+        description={confirmation?.type === 'approve'
+          ? 'Pengajuan yang telah diverifikasi akan berstatus disetujui dan siap diambil peminjam.'
+          : 'Status transaksi akan berubah menjadi dipinjam setelah barang benar-benar diterima peminjam.'}
+        confirmLabel={confirmation?.type === 'approve' ? 'Setujui' : 'Konfirmasi Diambil'}
+        onCancel={() => setConfirmation(null)}
+        onConfirm={async () => {
+          if (confirmation?.type === 'approve') await handleApprove(confirmation.loanId);
+          if (confirmation?.type === 'deliver') await handleDeliverToPeminjam(confirmation.loanId);
+        }}
+      />
+
       {/* Return Form Modal (pop-up) */}
       {isReturning && selectedLoan && (
         <div
           className="fixed inset-0 bg-gray-900/50 flex items-center justify-center p-4 z-50"
-          onClick={() => setIsReturning(false)}
+          onClick={closeReturnDialog}
         >
           <div
+            ref={returnDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="return-dialog-title"
+            tabIndex={-1}
             className="bg-white rounded-2xl border border-gray-200 w-full max-w-md overflow-hidden flex flex-col shadow-lg animate-scale-up max-h-[90vh]"
             onClick={(e) => e.stopPropagation()}
           >
@@ -631,11 +615,9 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
             <div className="px-5 py-4 border-b border-gray-100 flex justify-between items-center">
               <div className="flex items-center gap-2 text-[#334155]">
                 <RefreshCw className="w-4 h-4" />
-                <span className="font-semibold text-sm text-gray-900">Catat Pengembalian Barang</span>
+                <span id="return-dialog-title" className="font-semibold text-sm text-gray-900">Catat Pengembalian Barang</span>
               </div>
-              <button
-                onClick={() => setIsReturning(false)}
-                className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-700 transition cursor-pointer"
+              <button type="button" aria-label="Tutup dialog pengembalian" onClick={closeReturnDialog} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-gray-700 transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -643,23 +625,23 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
 
             {/* Content */}
             <div className="p-5 space-y-4 overflow-y-auto">
+              {actionError && <p role="alert" className="text-red-700">{actionError}</p>}
               <div className="flex justify-between items-center bg-gray-50 p-3 rounded-xl border border-gray-100">
                 <div>
-                  <span className="text-xs text-gray-400 font-medium block">Kode Transaksi</span>
+                  <span className="text-xs text-gray-500 font-medium block">Kode Transaksi</span>
                   <span className="font-semibold text-[#334155] text-sm">{selectedLoan.kode}</span>
                 </div>
                 <span className="text-xs text-gray-500">{selectedLoan.peminjam_nama}</span>
               </div>
 
               <div className="space-y-2">
-                <label className="block text-xs font-medium text-gray-400 uppercase tracking-wide">Kondisi Fisik per Barang</label>
+                <p className="block text-xs font-medium text-gray-500 uppercase tracking-wide">Kondisi Fisik per Barang</p>
                 {selectedLoan.items.map((it) => {
-                  const nama = allBarang.find((b) => b.id === it.barang_id)?.nama || 'Barang';
+                  const nama = it.barang_nama || allBarang.find((b) => b.id === it.barang_id)?.nama || 'Barang';
                   return (
                     <div key={it.barang_id} className="bg-gray-50 border border-gray-200 rounded-lg p-2.5 space-y-1.5">
-                      <span className="block text-xs font-medium text-gray-700">{nama} <span className="text-gray-400">(×{it.jumlah})</span></span>
-                      <select
-                        value={returnConditions[it.barang_id] || 'baik'}
+                      <span className="block text-xs font-medium text-gray-700">{nama} <span className="text-gray-500">(×{it.jumlah})</span></span>
+                      <select aria-label={"Kondisi " + nama} value={returnConditions[it.barang_id] || 'baik'}
                         onChange={(e) => setReturnConditions((prev) => ({ ...prev, [it.barang_id]: e.target.value as any }))}
                         className="w-full bg-white border border-gray-200 py-2 px-2 rounded-lg font-medium text-xs text-gray-800"
                       >
@@ -668,34 +650,29 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                         <option value="rusak_berat">Rusak Berat (Ditarik dari Stok)</option>
                         <option value="hilang">Hilang (Ditarik dari Stok)</option>
                       </select>
+                      <textarea aria-label={"Catatan kondisi " + nama} rows={2} placeholder="Catatan untuk barang ini (opsional)"
+                        value={returnNotes[it.barang_id] || ''}
+                        onChange={(e) => setReturnNotes((prev) => ({ ...prev, [it.barang_id]: e.target.value }))}
+                        className="w-full p-2 border border-gray-200 rounded-lg text-xs bg-white text-gray-800"
+                      />
                     </div>
                   );
                 })}
               </div>
 
-              <div>
-                <label htmlFor="ret_note_modal" className="block text-xs font-medium text-gray-400 uppercase tracking-wide mb-1">Catatan Tambahan</label>
-                <textarea
-                  id="ret_note_modal"
-                  rows={2}
-                  placeholder="Tuliskan catatan detail kondisi..."
-                  value={returnNote}
-                  onChange={(e) => setReturnNote(e.target.value)}
-                  className="w-full p-2.5 border border-gray-200 focus:outline-none focus:ring-1 focus:ring-gray-400 rounded-lg text-xs bg-white text-gray-800"
-                />
-              </div>
             </div>
 
             {/* Footer */}
             <div className="p-4 bg-gray-50 border-t border-gray-100 flex gap-2">
               <button
-                onClick={() => setIsReturning(false)}
+                onClick={closeReturnDialog}
                 className="flex-1 py-2 border border-gray-200 bg-white text-gray-700 font-medium rounded-lg text-sm cursor-pointer hover:bg-gray-100 transition"
               >
                 Batal
               </button>
               <button
                 onClick={() => handleReturnConfirm(selectedLoan.id)}
+                disabled={busy}
                 className="flex-1 py-2 bg-[#16A34A] hover:bg-[#15803D] text-white font-medium rounded-lg text-sm cursor-pointer transition"
               >
                 Konfirmasi Pengembalian
@@ -709,9 +686,14 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
       {detailLoan && (
         <div
           className="fixed inset-0 bg-gray-900/50 flex items-center justify-center p-4 z-50"
-          onClick={() => setDetailLoan(null)}
+          onClick={closeDetailDialog}
         >
           <div
+            ref={detailDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="loan-detail-dialog-title"
+            tabIndex={-1}
             className="bg-white rounded-2xl border border-gray-200 w-full max-w-lg overflow-hidden flex flex-col shadow-lg animate-scale-up max-h-[90vh]"
             onClick={(e) => e.stopPropagation()}
           >
@@ -719,11 +701,9 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
             <div className="px-5 py-4 border-b border-gray-100 flex justify-between items-center">
               <div className="flex items-center gap-2 text-[#334155]">
                 <ClipboardList className="w-4 h-4" />
-                <span className="font-semibold text-sm text-gray-900">Detail Lengkap Peminjaman</span>
+                <span id="loan-detail-dialog-title" className="font-semibold text-sm text-gray-900">Detail Lengkap Peminjaman</span>
               </div>
-              <button
-                onClick={() => setDetailLoan(null)}
-                className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-700 transition cursor-pointer"
+              <button type="button" aria-label="Tutup detail peminjaman" onClick={closeDetailDialog} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-gray-700 transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -734,7 +714,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
               {/* Kode + Status */}
               <div className="flex justify-between items-center bg-gray-50 p-3 rounded-xl border border-gray-100">
                 <div>
-                  <span className="text-xs text-gray-400 font-medium block">Kode Transaksi</span>
+                  <span className="text-xs text-gray-500 font-medium block">Kode Transaksi</span>
                   <span className="font-semibold text-[#334155] text-base">{detailLoan.kode}</span>
                 </div>
                 <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${getStatusBadgeClass(detailLoan.status)}`}>
@@ -745,10 +725,10 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
               {/* Peminjam */}
               <div className="border border-gray-100 rounded-xl p-3 space-y-1">
                 <p className="font-medium text-gray-900 flex items-center gap-1.5">
-                  <UserIcon className="w-4 h-4 text-gray-400" />
+                  <UserIcon className="w-4 h-4 text-gray-500" />
                   {detailLoan.peminjam_nama}
                 </p>
-                <p className="text-xs text-gray-400">{detailLoan.peminjam_kelas} · {detailLoan.peminjam_role.toUpperCase()}</p>
+                <p className="text-xs text-gray-500">{detailLoan.peminjam_kelas} · {detailLoan.peminjam_role.toUpperCase()}</p>
                 <div className="flex flex-wrap gap-1.5 pt-1.5">
                   <span className="bg-gray-100 text-gray-600 border border-gray-200 text-[11px] font-medium px-2 py-0.5 rounded">
                     {getKategoriLabel(detailLoan.kategori_kegiatan)}
@@ -760,26 +740,26 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
               {/* Dates */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="p-2.5 border border-gray-100 rounded-lg bg-gray-50">
-                  <span className="text-[11px] text-gray-400 block font-medium uppercase tracking-wide">Tanggal Pengajuan</span>
+                  <span className="text-[11px] text-gray-500 block font-medium uppercase tracking-wide">Tanggal Pengajuan</span>
                   <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{fmtTgl(detailLoan.tgl_pengajuan)}</span>
                 </div>
                 <div className="p-2.5 border border-gray-100 rounded-lg bg-gray-50">
-                  <span className="text-[11px] text-gray-400 block font-medium uppercase tracking-wide">Mulai Pinjam</span>
+                  <span className="text-[11px] text-gray-500 block font-medium uppercase tracking-wide">Mulai Pinjam</span>
                   <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{fmtTgl(detailLoan.tgl_mulai)}</span>
                 </div>
                 <div className="p-2.5 border border-gray-100 rounded-lg bg-gray-50">
-                  <span className="text-[11px] text-gray-400 block font-medium uppercase tracking-wide">Rencana Kembali</span>
+                  <span className="text-[11px] text-gray-500 block font-medium uppercase tracking-wide">Rencana Kembali</span>
                   <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{fmtTgl(detailLoan.tgl_kembali_rencana)}</span>
                 </div>
                 <div className="p-2.5 border border-gray-100 rounded-lg bg-gray-50">
-                  <span className="text-[11px] text-gray-400 block font-medium uppercase tracking-wide">Kembali Aktual</span>
+                  <span className="text-[11px] text-gray-500 block font-medium uppercase tracking-wide">Kembali Aktual</span>
                   <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{fmtTgl(detailLoan.tgl_kembali_aktual)}</span>
                 </div>
               </div>
 
               {/* Items + per-item return condition */}
               <div className="space-y-1.5">
-                <span className="text-xs text-gray-400 font-medium uppercase tracking-wide flex items-center gap-1.5">
+                <span className="text-xs text-gray-500 font-medium uppercase tracking-wide flex items-center gap-1.5">
                   <Boxes className="w-3.5 h-3.5" /> Barang & Kondisi Pengembalian
                 </span>
                 {detailLoan.items.map((it, idx) => {
@@ -788,15 +768,15 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                   return (
                     <div key={idx} className="p-2.5 rounded-lg bg-gray-50 border border-gray-100 space-y-1.5">
                       <div className="flex justify-between items-center gap-2">
-                        <span className="font-medium text-gray-800">{match ? match.nama : 'Barang'}</span>
+                        <span className="font-medium text-gray-800">{it.barang_nama || match?.nama || 'Barang'}</span>
                         <span className="font-semibold text-[#334155] shrink-0">×{it.jumlah} unit</span>
                       </div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] text-gray-400">Kondisi saat kembali</span>
+                        <span className="text-[11px] text-gray-500">Kondisi saat kembali</span>
                         {kondisi ? (
                           <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${kondisi.cls}`}>{kondisi.label}</span>
                         ) : (
-                          <span className="text-[11px] text-gray-400 italic">Belum dikembalikan</span>
+                          <span className="text-[11px] text-gray-500 italic">Belum dikembalikan</span>
                         )}
                       </div>
                       {it.catatan_kondisi && (
@@ -824,7 +804,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                     <RefreshCw className="w-3.5 h-3.5" /> Rincian Pengembalian
                   </span>
                   <p className="text-gray-700 text-sm leading-snug">{detailLoan.catatan_admin}</p>
-                  <p className="text-xs text-gray-400 mt-1">Tanggal dikembalikan: {fmtTgl(detailLoan.tgl_kembali_aktual)}</p>
+                  <p className="text-xs text-gray-500 mt-1">Tanggal dikembalikan: {fmtTgl(detailLoan.tgl_kembali_aktual)}</p>
                 </div>
               )}
 
@@ -840,7 +820,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
             {/* Footer */}
             <div className="p-4 bg-gray-50 border-t border-gray-100 flex justify-end">
               <button
-                onClick={() => setDetailLoan(null)}
+                onClick={closeDetailDialog}
                 className="px-4 py-2 bg-white hover:bg-gray-100 border border-gray-200 text-gray-700 text-sm font-medium rounded-lg transition cursor-pointer"
               >
                 Tutup

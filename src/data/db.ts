@@ -1,148 +1,100 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
-
 import { User, Kategori, Barang, Peminjaman, DetailPeminjaman } from '../types';
-import { initializeDatabase } from './seedData';
-import { apiBootstrap, apiPut } from './api';
-
-// Seed localStorage sebagai fallback (dipakai jika backend tidak terjangkau).
-initializeDatabase();
-
-/**
- * Tarik seluruh data dari backend MySQL ke localStorage (mirror lokal).
- * Dipanggil sekali saat aplikasi dimuat (lihat main.tsx) SEBELUM render,
- * sehingga semua getX() membaca data terbaru dari backend. Bila backend
- * tidak terjangkau, data localStorage (fallback/seed) tetap dipakai.
- */
-export async function hydrateFromBackend(): Promise<boolean> {
-  try {
-    const data = await apiBootstrap();
-    if (Array.isArray(data.users)) localStorage.setItem('sipinjam_users', JSON.stringify(data.users));
-    if (Array.isArray(data.kategori)) localStorage.setItem('sipinjam_kategori', JSON.stringify(data.kategori));
-    if (Array.isArray(data.barang)) localStorage.setItem('sipinjam_barang', JSON.stringify(data.barang));
-    if (Array.isArray(data.peminjaman)) localStorage.setItem('sipinjam_peminjaman', JSON.stringify(data.peminjaman));
-    if (data.pengaturan) localStorage.setItem('sipinjam_pengaturan_surat', JSON.stringify(data.pengaturan));
-    return true;
-  } catch (err) {
-    console.warn('[SIPINJAM] Backend tidak terjangkau — memakai data lokal (localStorage).', err);
-    return false;
-  }
-}
-
-export function getUsers(): User[] {
-  const data = localStorage.getItem('sipinjam_users');
-  return data ? JSON.parse(data) : [];
-}
-
-export function saveUsers(users: User[]) {
-  localStorage.setItem('sipinjam_users', JSON.stringify(users));
-  apiPut('/api/users', users);
-}
-
-export function getKategori(): Kategori[] {
-  const data = localStorage.getItem('sipinjam_kategori');
-  return data ? JSON.parse(data) : [];
-}
-
-export function saveKategori(kategori: Kategori[]) {
-  localStorage.setItem('sipinjam_kategori', JSON.stringify(kategori));
-  apiPut('/api/kategori', kategori);
-}
-
-export function getBarang(): Barang[] {
-  const data = localStorage.getItem('sipinjam_barang');
-  return data ? JSON.parse(data) : [];
-}
-
-export function saveBarang(barang: Barang[]) {
-  localStorage.setItem('sipinjam_barang', JSON.stringify(barang));
-  apiPut('/api/barang', barang);
-}
-
-export function getPeminjaman(): Peminjaman[] {
-  const data = localStorage.getItem('sipinjam_peminjaman');
-  return data ? JSON.parse(data) : [];
-}
-
-export function savePeminjaman(peminjaman: Peminjaman[]) {
-  localStorage.setItem('sipinjam_peminjaman', JSON.stringify(peminjaman));
-  apiPut('/api/peminjaman', peminjaman);
-}
-
-/**
- * Tandai peminjaman berstatus 'dipinjam' yang sudah melewati tanggal
- * rencana kembali menjadi 'terlambat'. Idempoten — hanya menyimpan
- * jika ada perubahan.
- */
-export function markOverdueLoans() {
-  const loans = getPeminjaman();
-  const today = new Date().toISOString().split('T')[0];
-  let changed = false;
-  const updated: Peminjaman[] = loans.map((l) => {
-    if (l.status === 'dipinjam' && l.tgl_kembali_rencana < today) {
-      changed = true;
-      return { ...l, status: 'terlambat' };
-    }
-    return l;
-  });
-  if (changed) savePeminjaman(updated);
-}
+import { apiBootstrap, apiRequest, BootstrapData } from './api';
 
 export interface PengaturanSurat {
-  waka_kesiswaan_nama: string;
-  waka_kesiswaan_nip: string;
-  waka_sarpras_nama: string;
-  waka_sarpras_nip: string;
-  surat_counter: number;
-  surat_tahun: number;
-  logo_sekolah: string; // base64
+  version?: number;
+  waka_kesiswaan_nama: string; waka_kesiswaan_nip: string;
+  waka_sarpras_nama: string; waka_sarpras_nip: string;
+  surat_counter: number; surat_tahun: number; logo_sekolah: string;
 }
+const defaults = (): PengaturanSurat => ({ waka_kesiswaan_nama: '', waka_kesiswaan_nip: '', waka_sarpras_nama: '', waka_sarpras_nip: '', surat_counter: 1, surat_tahun: new Date().getFullYear(), logo_sekolah: '' });
+let user: User | null = null;
+let data: BootstrapData = { users: [], kategori: [], barang: [], peminjaman: [], pengaturan: null };
+let generation = 0;
+let refreshing: Promise<boolean> | null = null;
+let writing = 0;
+const notify = () => window.dispatchEvent(new Event('sipinjam-data-updated'));
+export const reportSyncError = (error: unknown) => window.dispatchEvent(new CustomEvent('sipinjam-sync-error', { detail: { message: error instanceof Error ? error.message : 'Data belum dapat disinkronkan.' } }));
 
-export function getPengaturanSurat(): PengaturanSurat {
-  const data = localStorage.getItem('sipinjam_pengaturan_surat');
-  if (data) return JSON.parse(data);
-  return {
-    waka_kesiswaan_nama: 'Jajan Wahyudi, S.Pd',
-    waka_kesiswaan_nip: '197001171979021001',
-    waka_sarpras_nama: 'Zhainuri, S.Pd',
-    waka_sarpras_nip: '197204282006011007',
-    surat_counter: 1,
-    surat_tahun: new Date().getFullYear(),
-    logo_sekolah: ''
-  };
+// Remove legacy shared mirrors (including demo passwords). Business data stays in memory.
+for (const key of ['users', 'kategori', 'barang', 'peminjaman', 'pengaturan_surat', 'current_user', 'daftar_pinjam']) {
+  try { localStorage.removeItem('sipinjam_' + key); } catch { /* Storage can be unavailable. */ }
 }
-
-export function savePengaturanSurat(pengaturan: PengaturanSurat) {
-  localStorage.setItem('sipinjam_pengaturan_surat', JSON.stringify(pengaturan));
-  apiPut('/api/pengaturan-surat', pengaturan);
+export function clearSessionData() {
+  generation++; user = null;
+  data = { users: [], kategori: [], barang: [], peminjaman: [], pengaturan: null };
+  refreshing = null; notify();
 }
-
-export function getDaftarPinjam(): DetailPeminjaman[] {
-  const data = localStorage.getItem('sipinjam_daftar_pinjam');
-  if (data) return JSON.parse(data);
-  return [];
+export function setCurrentUser(value: User | null) { if (!value) clearSessionData(); else user = value; }
+export const getCurrentUser = () => user;
+export async function restoreSession() {
+  clearSessionData();
+  try {
+    const response = await apiRequest<{ user: User }>('/api/session');
+    user = response.user;
+    if (!await hydrateFromBackend()) clearSessionData();
+  } catch { clearSessionData(); }
 }
-
-export function saveDaftarPinjam(items: DetailPeminjaman[]) {
-  localStorage.setItem('sipinjam_daftar_pinjam', JSON.stringify(items));
+export async function hydrateFromBackend(): Promise<boolean> {
+  if (!user || writing) return false;
+  if (refreshing) return refreshing;
+  const started = generation;
+  const request = (async () => {
+    try {
+      const response = await apiBootstrap();
+      if (started !== generation) return false;
+      data = response;
+      if (data.pengaturan) {
+        const normalized = { ...defaults(), ...data.pengaturan };
+        for (const key of ['waka_kesiswaan_nama', 'waka_kesiswaan_nip', 'waka_sarpras_nama', 'waka_sarpras_nip', 'logo_sekolah'] as const) normalized[key] ||= '';
+        data.pengaturan = normalized;
+      }
+      window.dispatchEvent(new Event('sipinjam-sync-success'));
+      notify(); return true;
+    } catch (error) { if (started === generation) reportSyncError(error); return false; }
+  })();
+  refreshing = request;
+  try { return await request; } finally { if (refreshing === request) refreshing = null; }
 }
-
-export function clearDaftarPinjam() {
-  localStorage.removeItem('sipinjam_daftar_pinjam');
+async function mutate<T>(path: string, method: string, body: unknown, apply?: (response: T) => void): Promise<T> {
+  const owner = user?.id;
+  generation++; refreshing = null; writing++;
+  let result: T;
+  try {
+    result = await apiRequest<T>(path, method, body);
+    if (user?.id === owner) { apply?.(result); notify(); }
+  } catch (error) { reportSyncError(error); throw error; }
+  finally { writing--; generation++; }
+  // A refresh failure does not turn an acknowledged write into a failed submission.
+  if (user?.id === owner) await hydrateFromBackend();
+  return result;
 }
-
-// Simulated active session
-export function getCurrentUser(): User | null {
-  const data = localStorage.getItem('sipinjam_current_user');
-  return data ? JSON.parse(data) : null;
+export const getUsers = () => data.users;
+export const getKategori = () => data.kategori;
+export const getBarang = () => data.barang;
+export const getPeminjaman = () => data.peminjaman;
+export const getPengaturanSurat = () => data.pengaturan || defaults();
+export const createKategori = (kategori: Kategori) => mutate<{ kategori: Kategori }>('/api/kategori', 'POST', kategori, r => { data.kategori = [...data.kategori, r.kategori]; });
+export const saveItem = (barang: Barang, existing: boolean) => mutate<{ barang: Barang }>(existing ? `/api/barang/${encodeURIComponent(barang.id)}` : '/api/barang', existing ? 'PATCH' : 'POST', barang, r => { data.barang = [...data.barang.filter(b => b.id !== r.barang.id), r.barang]; });
+export const deleteItem = (barang: Barang) => mutate(`/api/barang/${encodeURIComponent(barang.id)}`, 'DELETE', { version: barang.version }, () => { data.barang = data.barang.filter(b => b.id !== barang.id); });
+const mergeLoan = (r: { loan: Peminjaman }) => { data.peminjaman = [r.loan, ...data.peminjaman.filter(l => l.id !== r.loan.id)]; };
+export const createLoan = (loan: Peminjaman & { persetujuan_pembina: boolean }) => mutate<{ loan: Peminjaman }>('/api/peminjaman', 'POST', loan, mergeLoan);
+export type LoanAction = 'confirm_letter' | 'approve' | 'reject' | 'cancel' | 'deliver' | 'return';
+export const actOnLoan = (loan: Peminjaman, action: LoanAction, note?: string, items?: DetailPeminjaman[]) => mutate<{ loan: Peminjaman }>(`/api/peminjaman/${encodeURIComponent(loan.id)}/action`, 'POST', { action, version: loan.version, note, items }, mergeLoan);
+export const reserveLetterNumber = (id: string) => mutate<{ surat_nomor: string }>(`/api/peminjaman/${encodeURIComponent(id)}/nomor-surat`, 'POST', {}, r => {
+  data.peminjaman = data.peminjaman.map(l => l.id === id ? { ...l, surat_nomor: r.surat_nomor } : l);
+});
+export const savePengaturanSurat = (settings: PengaturanSurat) => mutate('/api/pengaturan-surat', 'PUT', settings);
+const cartKey = (id?: string) => `sipinjam_daftar_pinjam_${id || 'guest'}`;
+export function getDaftarPinjam(id?: string): DetailPeminjaman[] {
+  if (!id) return [];
+  try {
+    const value = JSON.parse(localStorage.getItem(cartKey(id)) || '[]');
+    return Array.isArray(value) ? value.filter(i => typeof i.barang_id === 'string' && Number.isInteger(i.jumlah) && i.jumlah > 0) : [];
+  } catch { return []; }
 }
-
-export function setCurrentUser(user: User | null) {
-  if (user) {
-    localStorage.setItem('sipinjam_current_user', JSON.stringify(user));
-  } else {
-    localStorage.removeItem('sipinjam_current_user');
-  }
+export function saveDaftarPinjam(items: DetailPeminjaman[], id?: string) {
+  if (!id) return;
+  try { localStorage.setItem(cartKey(id), JSON.stringify(items)); } catch { reportSyncError(new Error('Keranjang belum dapat disimpan di perangkat.')); }
 }
+export function clearDaftarPinjam(id?: string) { try { localStorage.removeItem(cartKey(id)); } catch { /* No persisted cart. */ } }

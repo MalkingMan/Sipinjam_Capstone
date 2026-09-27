@@ -6,7 +6,9 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "seed": "node seed.js"
+    "test": "node integration.test.js",
+    "init-db": "node init-db.js",
+    "migrate": "node migrate-schema.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
