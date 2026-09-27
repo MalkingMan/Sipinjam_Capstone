@@ -64,7 +64,7 @@ export default function Navbar({ currentUser, activeTab, setActiveTab, onLogout,
             </div>
             <div className="text-left">
               <span className="font-bold text-base text-gray-900 block leading-none tracking-tight">SIPINJAM</span>
-              <span className="text-[11px] text-gray-400 leading-none block mt-1">SMAN 1 Sentolo</span>
+              <span className="text-[11px] text-gray-500 leading-none block mt-1">SMAN 1 Sentolo</span>
             </div>
           </button>
 
@@ -82,7 +82,7 @@ export default function Navbar({ currentUser, activeTab, setActiveTab, onLogout,
                     active ? 'bg-slate-100 text-slate-800' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900'
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
+                  <Icon aria-hidden="true" className="w-4 h-4" />
                   <span>{item.label}</span>
                 </button>
               );
@@ -94,8 +94,9 @@ export default function Navbar({ currentUser, activeTab, setActiveTab, onLogout,
             {(currentUser.role === 'siswa' || currentUser.role === 'guru') && (
               <button
                 onClick={onOpenDaftarPinjam}
-                className="relative p-2 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900 transition-colors cursor-pointer"
+                className="relative min-h-11 min-w-11 p-2 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900 transition-colors cursor-pointer"
                 title="Lihat Daftar Pinjam"
+                aria-label={'Buka daftar pinjam, ' + daftarPinjamCount + ' unit'}
               >
                 <ShoppingBag className="w-5 h-5" />
                 {daftarPinjamCount > 0 && (
@@ -115,8 +116,9 @@ export default function Navbar({ currentUser, activeTab, setActiveTab, onLogout,
 
             <button
               onClick={() => setActiveTab('profil_saya')}
-              className={`p-2 rounded-lg transition-colors cursor-pointer ${activeTab === 'profil_saya' ? 'bg-slate-100 text-slate-800' : 'text-gray-400 hover:bg-gray-100 hover:text-gray-700'}`}
+              className={`min-h-11 min-w-11 p-2 rounded-lg transition-colors cursor-pointer ${activeTab === 'profil_saya' ? 'bg-slate-100 text-slate-800' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700'}`}
               title="Edit Profil"
+              aria-label="Edit profil"
             >
               <UserCog className="w-4 h-4" />
             </button>
@@ -125,8 +127,9 @@ export default function Navbar({ currentUser, activeTab, setActiveTab, onLogout,
 
             <button
               onClick={onLogout}
-              className="flex items-center justify-center p-2 rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+              className="flex min-h-11 min-w-11 items-center justify-center p-2 rounded-lg text-gray-500 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
               title="Keluar dari Akun"
+              aria-label="Keluar dari akun"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -143,11 +146,12 @@ export default function Navbar({ currentUser, activeTab, setActiveTab, onLogout,
             <button
               key={item.key}
               onClick={() => setActiveTab(item.key)}
-              className={`flex flex-col items-center flex-1 py-1.5 text-[10px] font-medium gap-1 transition-colors ${
-                active ? 'text-slate-800' : 'text-gray-400'
+              aria-current={active ? 'page' : undefined}
+              className={`flex min-h-12 flex-col items-center flex-1 py-1.5 text-[10px] font-medium gap-1 transition-colors ${
+                active ? 'text-slate-800' : 'text-gray-500'
               }`}
             >
-              <Icon className="w-5 h-5" />
+              <Icon aria-hidden="true" className="w-5 h-5" />
               {item.shortLabel}
             </button>
           );

@@ -25,6 +25,7 @@ export interface Kategori {
 export type BarangStatus = 'aktif' | 'perawatan' | 'nonaktif';
 
 export interface Barang {
+  version?: number;
   id: string; // e.g., 'BRG-1'
   kode: string; // e.g., 'PRJ-001', 'MIC-002'
   nama: string;
@@ -42,10 +43,14 @@ export interface Barang {
   };
 }
 
-export type PeminjamanStatus = 'menunggu_surat' | 'menunggu' | 'disetujui' | 'ditolak' | 'dipinjam' | 'selesai' | 'terlambat';
+// `menunggu` dipertahankan untuk data lama. Pengajuan baru memakai
+// `menunggu_verifikasi` setelah surat fisik diterima petugas.
+export type PeminjamanStatus = 'menunggu_surat' | 'menunggu_verifikasi' | 'menunggu' | 'disetujui' | 'ditolak' | 'dibatalkan' | 'dipinjam' | 'selesai' | 'terlambat';
 export type KategoriKegiatan = 'osis' | 'ekskul' | 'kelas' | 'pribadi';
 
 export interface DetailPeminjaman {
+  barang_nama?: string;
+  barang_kode?: string;
   barang_id: string;
   jumlah: number;
   kondisi_kembali?: 'baik' | 'rusak_ringan' | 'rusak_berat' | 'hilang';
@@ -53,6 +58,7 @@ export interface DetailPeminjaman {
 }
 
 export interface Peminjaman {
+  version?: number;
   id: string; // e.g. 'PJM-2026-001'
   kode: string;
   peminjam_id: string; // references User.id
@@ -80,4 +86,5 @@ export interface Peminjaman {
   surat_tempat?: string;
   surat_ketua_panitia?: string;
   surat_nis_ketua?: string;
+  surat_nomor?: string;
 }

@@ -4,7 +4,7 @@
  */
 
 import { User, Peminjaman, Barang } from '../types';
-import { getPeminjaman, getBarang } from '../data/db';
+import { getPeminjaman, getBarang, getKategori } from '../data/db';
 import { fmtTgl } from '../utils';
 import { Plus, Boxes, ClipboardList, TrendingUp, CheckCircle2, Clock, AlertTriangle, AlertCircle, HelpCircle } from 'lucide-react';
 
@@ -18,16 +18,21 @@ interface PeminjamDashboardProps {
 export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPeminjaman }: PeminjamDashboardProps) {
   const currentLoans = getPeminjaman();
   const allBarang = getBarang();
+  const allKategori = getKategori();
 
   const myLoans = currentLoans.filter((l) => l.peminjam_id === currentUser.id);
 
   const activeLoans = myLoans.filter((l) => l.status === 'dipinjam' || l.status === 'terlambat');
-  const waitingLoans = myLoans.filter((l) => l.status === 'menunggu_surat' || l.status === 'menunggu' || l.status === 'disetujui');
+  const waitingLoans = myLoans.filter((l) => l.status === 'menunggu_surat' || l.status === 'menunggu_verifikasi' || l.status === 'menunggu');
   const finishedLoans = myLoans.filter((l) => l.status === 'selesai');
 
-  const totalBorrowedTimes = myLoans.length;
+  const now = new Date();
+  const semesterStartMonth = now.getMonth() < 6 ? 0 : 6;
+  const semesterStart = [now.getFullYear(), String(semesterStartMonth + 1).padStart(2, '0'), '01'].join('-');
+  const semesterLoans = myLoans.filter((loan) => loan.tgl_pengajuan >= semesterStart);
+  const totalBorrowedTimes = semesterLoans.length;
   const categoriesMap: { [cat: string]: number } = {};
-  myLoans.forEach((l) => {
+  semesterLoans.forEach((l) => {
     l.items.forEach((item) => {
       const itemData = allBarang.find((b) => b.id === item.barang_id);
       if (itemData) {
@@ -36,18 +41,22 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
     });
   });
 
+  const favoriteCategoryId = Object.entries(categoriesMap)
+    .sort(([, countA], [, countB]) => countB - countA)[0]?.[0];
+  const favoriteCategoryName = allKategori.find((category) => category.id === favoriteCategoryId)?.nama;
+
   const getStepIndex = (status: string) => {
     switch (status) {
       case 'menunggu_surat': return 0;
-      case 'menunggu': return 0;
-      case 'disetujui': return 1;
-      case 'dipinjam': return 2;
-      case 'selesai': return 3;
+      case 'menunggu_verifikasi':
+      case 'menunggu': return 1;
+      case 'disetujui': return 2;
+      case 'dipinjam': return 3;
+      case 'selesai': return 4;
       default: return 0;
     }
   };
 
-  const steps = ['Diajukan', 'Disetujui', 'Diambil', 'Kembali'];
 
   return (
     <div id="peminjam_dashboard" className="p-4 md:p-6 max-w-7xl mx-auto space-y-6 font-sans">
@@ -77,33 +86,33 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white rounded-2xl border border-gray-200 shadow-soft p-4 flex items-center justify-between" style={{ borderTop: '2px solid #F59E0B' }}>
           <div>
-            <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Menunggu Approval</p>
-            <p className={`text-3xl font-bold mt-1 leading-none ${waitingLoans.length > 0 ? 'text-[#B45309]' : 'text-gray-400'}`}>{waitingLoans.length}</p>
-            <p className="text-xs text-gray-400 mt-1.5">Pengajuan segera ditinjau TU</p>
+            <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Menunggu Approval</p>
+            <p className={`text-3xl font-bold mt-1 leading-none ${waitingLoans.length > 0 ? 'text-[#B45309]' : 'text-gray-500'}`}>{waitingLoans.length}</p>
+            <p className="text-xs text-gray-500 mt-1.5">Pengajuan segera ditinjau TU</p>
           </div>
-          <div className={`w-11 h-11 rounded-lg flex items-center justify-center ${waitingLoans.length > 0 ? 'bg-amber-50 text-[#B45309]' : 'bg-gray-50 text-gray-400'}`}>
+          <div className={`w-11 h-11 rounded-lg flex items-center justify-center ${waitingLoans.length > 0 ? 'bg-amber-50 text-[#B45309]' : 'bg-gray-50 text-gray-500'}`}>
             <Clock className="w-5 h-5" />
           </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-gray-200 shadow-soft p-4 flex items-center justify-between" style={{ borderTop: '2px solid #334155' }}>
           <div>
-            <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Sedang Dipinjam</p>
-            <p className={`text-3xl font-bold mt-1 leading-none ${activeLoans.length > 0 ? 'text-[#334155]' : 'text-gray-400'}`}>{activeLoans.length}</p>
-            <p className="text-xs text-gray-400 mt-1.5">Wajib dijaga & dikembalikan tepat</p>
+            <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Sedang Dipinjam</p>
+            <p className={`text-3xl font-bold mt-1 leading-none ${activeLoans.length > 0 ? 'text-[#334155]' : 'text-gray-500'}`}>{activeLoans.length}</p>
+            <p className="text-xs text-gray-500 mt-1.5">Wajib dijaga & dikembalikan tepat</p>
           </div>
-          <div className={`w-11 h-11 rounded-lg flex items-center justify-center ${activeLoans.length > 0 ? 'bg-blue-50 text-[#334155]' : 'bg-gray-50 text-gray-400'}`}>
+          <div className={`w-11 h-11 rounded-lg flex items-center justify-center ${activeLoans.length > 0 ? 'bg-blue-50 text-[#334155]' : 'bg-gray-50 text-gray-500'}`}>
             <Boxes className="w-5 h-5" />
           </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-gray-200 shadow-soft p-4 flex items-center justify-between" style={{ borderTop: '2px solid #16A34A' }}>
           <div>
-            <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Total Riwayat</p>
-            <p className={`text-3xl font-bold mt-1 leading-none ${finishedLoans.length > 0 ? 'text-[#16A34A]' : 'text-gray-400'}`}>{finishedLoans.length}</p>
-            <p className="text-xs text-gray-400 mt-1.5">Transaksi peminjaman selesai</p>
+            <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Total Riwayat</p>
+            <p className={`text-3xl font-bold mt-1 leading-none ${finishedLoans.length > 0 ? 'text-[#16A34A]' : 'text-gray-500'}`}>{finishedLoans.length}</p>
+            <p className="text-xs text-gray-500 mt-1.5">Transaksi peminjaman selesai</p>
           </div>
-          <div className={`w-11 h-11 rounded-lg flex items-center justify-center ${finishedLoans.length > 0 ? 'bg-green-50 text-[#16A34A]' : 'bg-gray-50 text-gray-400'}`}>
+          <div className={`w-11 h-11 rounded-lg flex items-center justify-center ${finishedLoans.length > 0 ? 'bg-green-50 text-[#16A34A]' : 'bg-gray-50 text-gray-500'}`}>
             <CheckCircle2 className="w-5 h-5" />
           </div>
         </div>
@@ -129,11 +138,11 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
 
           {myLoans.length === 0 ? (
             <div className="bg-white border border-gray-200 rounded-xl p-10 text-center">
-              <div className="w-12 h-12 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-3 text-gray-400">
+              <div className="w-12 h-12 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-3 text-gray-500">
                 <Boxes className="w-6 h-6" />
               </div>
               <p className="font-semibold text-gray-900 text-sm">Belum ada peminjaman</p>
-              <p className="text-xs text-gray-400 mt-1.5 max-w-sm mx-auto leading-relaxed">
+              <p className="text-xs text-gray-500 mt-1.5 max-w-sm mx-auto leading-relaxed">
                 Anda belum mengajukan peminjaman inventaris apa pun di sistem SIPINJAM.
               </p>
               <button
@@ -146,8 +155,9 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
           ) : (
             <div className="space-y-3">
               {myLoans.slice(0, 3).map((loan) => {
+                const steps = ['Diajukan', ['osis', 'ekskul'].includes(loan.kategori_kegiatan) ? 'Surat diterima' : 'Verifikasi', 'Disetujui', 'Diambil', 'Kembali'];
                 const stepIdx = getStepIndex(loan.status);
-                const isRejectedOrDelayed = loan.status === 'ditolak' || loan.status === 'terlambat';
+                const isRejectedOrDelayed = loan.status === 'ditolak' || loan.status === 'dibatalkan' || loan.status === 'terlambat';
 
                 return (
                   <div key={loan.id} className="bg-white border border-gray-200 rounded-xl p-4 hover:border-gray-300 transition-colors">
@@ -156,7 +166,7 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
                       <div>
                         <div className="flex items-center gap-2">
                           <span className="font-semibold text-sm text-[#334155]">{loan.kode}</span>
-                          <span className="text-xs text-gray-400">· {fmtTgl(loan.tgl_pengajuan)}</span>
+                          <span className="text-xs text-gray-500">· {fmtTgl(loan.tgl_pengajuan)}</span>
                         </div>
                         <p className="text-xs text-gray-500 mt-0.5 line-clamp-1">
                           {loan.keperluan}
@@ -170,6 +180,9 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
                       {loan.status === 'menunggu_surat' && (
                         <span className="bg-amber-50 text-amber-700 text-xs font-medium px-2.5 py-0.5 rounded-full whitespace-nowrap">Menunggu Surat</span>
                       )}
+                      {loan.status === 'menunggu_verifikasi' && (
+                        <span className="bg-amber-50 text-amber-700 text-xs font-medium px-2.5 py-0.5 rounded-full whitespace-nowrap">Menunggu Verifikasi</span>
+                      )}
                       {loan.status === 'disetujui' && (
                         <span className="bg-green-50 text-green-700 text-xs font-medium px-2.5 py-0.5 rounded-full whitespace-nowrap">Disetujui</span>
                       )}
@@ -181,6 +194,9 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
                       )}
                       {loan.status === 'ditolak' && (
                         <span className="bg-red-50 text-red-600 text-xs font-medium px-2.5 py-0.5 rounded-full whitespace-nowrap">Ditolak</span>
+                      )}
+                      {loan.status === 'dibatalkan' && (
+                        <span className="bg-gray-100 text-gray-600 text-xs font-medium px-2.5 py-0.5 rounded-full whitespace-nowrap">Dibatalkan</span>
                       )}
                       {loan.status === 'terlambat' && (
                         <span className="bg-red-50 text-red-700 text-xs font-medium px-2.5 py-0.5 rounded-full whitespace-nowrap flex items-center gap-1">
@@ -198,7 +214,7 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
                           const matched = allBarang.find((b) => b.id === it.barang_id);
                           return (
                             <span key={idx} className="bg-gray-100 text-gray-600 border border-gray-200 px-2 py-0.5 rounded text-xs">
-                              {matched ? matched.nama : 'Barang'} ({it.jumlah} unit)
+                              {it.barang_nama || matched?.nama || 'Barang'} ({it.jumlah} unit)
                             </span>
                           );
                         })}
@@ -208,7 +224,7 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
                     {/* Stepper */}
                     {!isRejectedOrDelayed && (
                       <div className="pt-3 border-t border-gray-100">
-                        <p className="text-xs text-gray-400 font-medium mb-2">Status alur:</p>
+                        <p className="text-xs text-gray-500 font-medium mb-2">Status alur:</p>
                         <div className="flex items-center justify-between relative px-4">
                           <div className="absolute left-6 right-6 top-2 h-0.5 bg-gray-200 -z-10">
                             <div
@@ -225,12 +241,12 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
                                   className={`w-4 h-4 rounded-full flex items-center justify-center border text-[8px] font-medium transition-all ${
                                     isCompleted
                                       ? 'bg-[#16A34A] border-[#16A34A] text-white'
-                                      : 'bg-white border-gray-300 text-gray-400'
+                                      : 'bg-white border-gray-300 text-gray-500'
                                   } ${isActive ? 'ring-2 ring-green-100' : ''}`}
                                 >
                                   {isCompleted ? '✓' : sIdx + 1}
                                 </div>
-                                <span className={`text-[10px] font-medium mt-1 ${isCompleted ? 'text-[#16A34A]' : 'text-gray-400'}`}>
+                                <span className={`text-[10px] font-medium mt-1 ${isCompleted ? 'text-[#16A34A]' : 'text-gray-500'}`}>
                                   {step}
                                 </span>
                               </div>
@@ -256,7 +272,7 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
                         <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                         <div>
                           <p className="font-medium">Barang siap diambil di Ruang TU!</p>
-                          <p className="text-gray-600 mt-0.5">Tunjukkan kode pengajuan kepada <strong>Pak Bagas</strong>.</p>
+                          <p className="text-gray-600 mt-0.5">Tunjukkan kode pengajuan kepada <strong>petugas Tata Usaha</strong>.</p>
                         </div>
                       </div>
                     )}
@@ -298,23 +314,21 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
               </div>
               <div className="space-y-2">
                 <div className="bg-gray-50 p-2.5 rounded-lg border border-gray-100">
-                  <span className="text-xs font-medium text-gray-400 block uppercase tracking-wide">Frekuensi Penggunaan</span>
+                  <span className="text-xs font-medium text-gray-500 block uppercase tracking-wide">Frekuensi Penggunaan</span>
                   <span className="text-xl font-bold text-gray-800">{totalBorrowedTimes} kali</span>
-                  <span className="text-xs text-gray-400 block mt-0.5">mengajukan pinjaman semester ini</span>
+                  <span className="text-xs text-gray-500 block mt-0.5">mengajukan pinjaman semester ini</span>
                 </div>
                 <div className="bg-gray-50 p-2.5 rounded-lg border border-gray-100">
-                  <span className="text-xs font-medium text-gray-400 block uppercase tracking-wide">Logistik Terpopuler</span>
+                  <span className="text-xs font-medium text-gray-500 block uppercase tracking-wide">Logistik Terpopuler</span>
                   <span className="text-sm font-medium text-gray-800 block mt-1">
-                    {Object.keys(categoriesMap).length > 0
-                      ? `${allBarang.find(b => b.kategori_id === Object.keys(categoriesMap)[0])?.nama || 'Elektronik'}`
-                      : 'Belum ada data'}
+                    {favoriteCategoryName || 'Belum ada data'}
                   </span>
-                  <span className="text-xs text-gray-400">Paling sering dipinjam</span>
+                  <span className="text-xs text-gray-500">Paling sering dipinjam</span>
                 </div>
               </div>
               <div className="p-3 bg-green-50 border border-green-100 rounded-lg text-xs text-green-700">
-                <p className="font-medium">Hak Prioritas Peminjam Guru:</p>
-                <p className="text-gray-600 mt-1">Peminjaman oleh Guru mendapatkan prioritas persetujuan untuk kebutuhan darurat pembelajaran.</p>
+                <p className="font-medium">Prioritas Guru Aktif</p>
+                <p className="text-gray-600 mt-1">Pengajuan guru diberi label prioritas dan ditempatkan lebih dahulu pada antrean admin, tanpa mengabaikan bentrok stok.</p>
               </div>
             </div>
           )}
@@ -322,7 +336,7 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
           {/* Guidance Card */}
           <div className="bg-white border border-gray-200 rounded-xl p-4 space-y-3">
             <h4 className="font-semibold text-gray-900 text-sm flex items-center gap-1.5 pb-2 border-b border-gray-100">
-              <HelpCircle className="w-4 h-4 text-gray-400" />
+              <HelpCircle className="w-4 h-4 text-gray-500" />
               Prosedur Peminjaman
             </h4>
             <ul className="space-y-2.5 text-xs text-gray-600">
@@ -332,7 +346,7 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
               </li>
               <li className="flex items-start gap-2">
                 <span className="w-5 h-5 bg-gray-100 text-gray-600 font-medium rounded-full flex items-center justify-center shrink-0 text-[10px]">2</span>
-                <span>Staff TU (Pak Bagas) akan memeriksa jadwal & kelayakan.</span>
+                <span>Petugas Tata Usaha akan memeriksa jadwal dan kelayakan.</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="w-5 h-5 bg-gray-100 text-gray-600 font-medium rounded-full flex items-center justify-center shrink-0 text-[10px]">3</span>

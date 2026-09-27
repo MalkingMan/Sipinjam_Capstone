@@ -72,7 +72,7 @@ if not exist "backend\node_modules" (
 
 echo.
 echo Memulai SIPINJAM API Backend Server (Jendela Terpisah)...
-start "SIPINJAM Backend API Server" cmd /c "cd backend && title SIPINJAM API Backend Server && color 0A && echo Memulai Server Backend di Port 5000... && npm start"
+start "SIPINJAM Backend API Server" cmd /c "cd backend && title SIPINJAM API Backend Server && color 0A && npm run init-db && npm run migrate && echo Memulai Server Backend di Port 3001 (MySQL)... && npm start"
 
 echo.
 echo Menjalankan Frontend Vite Development Server...

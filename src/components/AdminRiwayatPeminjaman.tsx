@@ -3,17 +3,21 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { History, Search, FileSpreadsheet, ClipboardList, X, User, CalendarDays, Boxes, ChevronRight } from 'lucide-react';
 import { getBarang, getPeminjaman } from '../data/db';
 import { Peminjaman } from '../types';
 import { fmtTgl } from '../utils';
+import { getLocalDateString } from '../dateAvailability';
+import { useAccessibleDialog } from '../useAccessibleDialog';
 
 export default function AdminRiwayatPeminjaman() {
   const allLoans = getPeminjaman();
   const allBarang = getBarang();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedLoan, setSelectedLoan] = useState<Peminjaman | null>(null);
+  const closeHistoryDialog = useCallback(() => setSelectedLoan(null), []);
+  const historyDialogRef = useAccessibleDialog<HTMLDivElement>(Boolean(selectedLoan), closeHistoryDialog);
 
   const historyLoans = useMemo(() => {
     const normalizedSearch = searchTerm.trim().toLowerCase();
@@ -25,7 +29,7 @@ export default function AdminRiwayatPeminjaman() {
         const itemSummary = loan.items
           .map((item) => {
             const barang = allBarang.find((b) => b.id === item.barang_id);
-            return `${barang?.nama ?? 'Barang'} ${item.jumlah}`;
+            return `${item.barang_nama || barang?.nama || 'Barang'} ${item.jumlah}`;
           })
           .join(' ')
           .toLowerCase();
@@ -39,6 +43,8 @@ export default function AdminRiwayatPeminjaman() {
     switch (status) {
       case 'menunggu_surat':
         return 'Menunggu Surat';
+      case 'menunggu_verifikasi':
+        return 'Menunggu Verifikasi';
       case 'menunggu':
         return 'Menunggu Verifikasi';
       case 'disetujui':
@@ -51,6 +57,8 @@ export default function AdminRiwayatPeminjaman() {
         return 'Terlambat';
       case 'ditolak':
         return 'Ditolak';
+      case 'dibatalkan':
+        return 'Dibatalkan Peminjam';
       default:
         return status;
     }
@@ -59,6 +67,7 @@ export default function AdminRiwayatPeminjaman() {
   const getStatusBadgeClass = (status: Peminjaman['status']) => {
     switch (status) {
       case 'menunggu_surat':
+      case 'menunggu_verifikasi':
       case 'menunggu':
         return 'bg-amber-50 text-amber-700 border border-amber-100';
       case 'disetujui':
@@ -68,6 +77,8 @@ export default function AdminRiwayatPeminjaman() {
       case 'terlambat':
       case 'ditolak':
         return 'bg-red-50 text-red-700 border border-red-100';
+      case 'dibatalkan':
+        return 'bg-gray-100 text-gray-600 border border-gray-200';
       case 'selesai':
       default:
         return 'bg-gray-100 text-gray-600 border border-gray-200';
@@ -108,7 +119,7 @@ export default function AdminRiwayatPeminjaman() {
     loan.items
       .map((item) => {
         const barang = allBarang.find((b) => b.id === item.barang_id);
-        return `${barang?.nama ?? 'Barang'} ×${item.jumlah}`;
+        return `${item.barang_nama || barang?.nama || 'Barang'} ×${item.jumlah}`;
       })
       .join(', ');
 
@@ -154,7 +165,7 @@ export default function AdminRiwayatPeminjaman() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `riwayat-peminjaman-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `riwayat-peminjaman-${getLocalDateString()}.csv`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -190,13 +201,13 @@ export default function AdminRiwayatPeminjaman() {
           </div>
 
           <label className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600">
-            <Search className="w-4 h-4 text-gray-400" />
+            <Search className="w-4 h-4 text-gray-500" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Cari nama, barang, atau kode..."
-              className="w-full bg-transparent outline-none placeholder:text-gray-400"
+              className="w-full bg-transparent outline-none placeholder:text-gray-500"
             />
           </label>
         </div>
@@ -223,6 +234,14 @@ export default function AdminRiwayatPeminjaman() {
                 historyLoans.map((loan) => (
                   <tr
                     key={loan.id}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(event) => {
+                      if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+                        event.preventDefault();
+                        setSelectedLoan(loan);
+                      }
+                    }}
                     onClick={() => setSelectedLoan(loan)}
                     className="hover:bg-gray-50 cursor-pointer transition-colors"
                   >
@@ -254,21 +273,19 @@ export default function AdminRiwayatPeminjaman() {
       {selectedLoan && (
         <div
           className="fixed inset-0 bg-gray-900/50 flex items-center justify-center p-4 z-50"
-          onClick={() => setSelectedLoan(null)}
+          onClick={closeHistoryDialog}
         >
           <div
-            className="bg-white rounded-2xl border border-gray-200 w-full max-w-lg overflow-hidden flex flex-col shadow-lg animate-scale-up max-h-[88vh]"
+            ref={historyDialogRef} role="dialog" aria-modal="true" aria-labelledby="history-dialog-title" tabIndex={-1} className="bg-white rounded-2xl border border-gray-200 w-full max-w-lg overflow-hidden flex flex-col shadow-lg animate-scale-up max-h-[88vh]"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
             <div className="px-5 py-4 border-b border-gray-100 flex justify-between items-center">
               <div className="flex items-center gap-2 text-[#334155]">
                 <History className="w-4 h-4" />
-                <span className="font-semibold text-sm text-gray-900">Detail Riwayat Peminjaman</span>
+                <span id="history-dialog-title" className="font-semibold text-sm text-gray-900">Detail Riwayat Peminjaman</span>
               </div>
-              <button
-                onClick={() => setSelectedLoan(null)}
-                className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-700 transition cursor-pointer"
+              <button type="button" aria-label="Tutup detail riwayat" onClick={closeHistoryDialog} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-gray-700 transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -279,7 +296,7 @@ export default function AdminRiwayatPeminjaman() {
               {/* Kode + Status */}
               <div className="flex justify-between items-center bg-gray-50 p-3 rounded-xl border border-gray-100">
                 <div>
-                  <span className="text-xs text-gray-400 font-medium block">Kode Transaksi</span>
+                  <span className="text-xs text-gray-500 font-medium block">Kode Transaksi</span>
                   <span className="font-semibold text-[#334155] text-base">{selectedLoan.kode}</span>
                 </div>
                 <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${getStatusBadgeClass(selectedLoan.status)}`}>
@@ -290,10 +307,10 @@ export default function AdminRiwayatPeminjaman() {
               {/* Peminjam */}
               <div className="border border-gray-100 rounded-xl p-3 space-y-1">
                 <p className="font-medium text-gray-900 flex items-center gap-1.5">
-                  <User className="w-4 h-4 text-gray-400" />
+                  <User className="w-4 h-4 text-gray-500" />
                   {selectedLoan.peminjam_nama}
                 </p>
-                <p className="text-xs text-gray-400">
+                <p className="text-xs text-gray-500">
                   {selectedLoan.peminjam_kelas} · {selectedLoan.peminjam_role.toUpperCase()}
                 </p>
                 <div className="flex flex-wrap gap-1.5 pt-1.5">
@@ -306,7 +323,7 @@ export default function AdminRiwayatPeminjaman() {
 
               {/* Items */}
               <div className="space-y-1.5">
-                <span className="text-xs text-gray-400 font-medium uppercase tracking-wide flex items-center gap-1.5">
+                <span className="text-xs text-gray-500 font-medium uppercase tracking-wide flex items-center gap-1.5">
                   <Boxes className="w-3.5 h-3.5" /> Barang yang Dipinjam
                 </span>
                 {selectedLoan.items.map((it, idx) => {
@@ -315,9 +332,9 @@ export default function AdminRiwayatPeminjaman() {
                   return (
                     <div key={idx} className="flex justify-between items-center p-2.5 rounded-lg bg-gray-50 border border-gray-100">
                       <div>
-                        <span className="font-medium text-gray-800 block">{match ? match.nama : 'Barang'}</span>
+                        <span className="font-medium text-gray-800 block">{it.barang_nama || match?.nama || 'Barang'}</span>
                         {kondisi && (
-                          <span className="text-[11px] text-gray-400">Kondisi kembali: {kondisi}</span>
+                          <span className="text-[11px] text-gray-500">Kondisi kembali: {kondisi}</span>
                         )}
                       </div>
                       <span className="font-semibold text-[#334155] shrink-0">×{it.jumlah} Unit</span>
@@ -329,21 +346,21 @@ export default function AdminRiwayatPeminjaman() {
               {/* Dates */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="p-2.5 border border-gray-100 rounded-lg bg-gray-50">
-                  <span className="text-[11px] text-gray-400 font-medium uppercase tracking-wide flex items-center gap-1">
+                  <span className="text-[11px] text-gray-500 font-medium uppercase tracking-wide flex items-center gap-1">
                     <CalendarDays className="w-3 h-3" /> Pengajuan
                   </span>
                   <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{fmtTgl(selectedLoan.tgl_pengajuan)}</span>
                 </div>
                 <div className="p-2.5 border border-gray-100 rounded-lg bg-gray-50">
-                  <span className="text-[11px] text-gray-400 block font-medium uppercase tracking-wide">Mulai Pinjam</span>
+                  <span className="text-[11px] text-gray-500 block font-medium uppercase tracking-wide">Mulai Pinjam</span>
                   <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{fmtTgl(selectedLoan.tgl_mulai)}</span>
                 </div>
                 <div className="p-2.5 border border-gray-100 rounded-lg bg-gray-50">
-                  <span className="text-[11px] text-gray-400 block font-medium uppercase tracking-wide">Rencana Kembali</span>
+                  <span className="text-[11px] text-gray-500 block font-medium uppercase tracking-wide">Rencana Kembali</span>
                   <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{fmtTgl(selectedLoan.tgl_kembali_rencana)}</span>
                 </div>
                 <div className="p-2.5 border border-gray-100 rounded-lg bg-gray-50">
-                  <span className="text-[11px] text-gray-400 block font-medium uppercase tracking-wide">Kembali Aktual</span>
+                  <span className="text-[11px] text-gray-500 block font-medium uppercase tracking-wide">Kembali Aktual</span>
                   <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{fmtTgl(selectedLoan.tgl_kembali_aktual)}</span>
                 </div>
               </div>
@@ -367,7 +384,7 @@ export default function AdminRiwayatPeminjaman() {
             {/* Footer */}
             <div className="p-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-2">
               <button
-                onClick={() => setSelectedLoan(null)}
+                onClick={closeHistoryDialog}
                 className="px-4 py-2 bg-white hover:bg-gray-100 border border-gray-200 text-gray-700 text-sm font-medium rounded-lg transition cursor-pointer"
               >
                 Tutup

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   User,
   Barang,
@@ -14,10 +14,11 @@ import {
 import {
   getBarang,
   getPeminjaman,
-  savePeminjaman,
-  saveBarang,
+  createLoan,
 } from "../data/db";
 import { fmtTgl } from "../utils";
+import { getAvailableQuantityForPeriod, getLocalDateString } from "../dateAvailability";
+import { ApiError } from '../data/api';
 import {
   ShoppingBag,
   Calendar,
@@ -26,6 +27,7 @@ import {
   CheckCircle,
   AlertTriangle,
   Info,
+  Printer,
 } from "lucide-react";
 
 interface FormPeminjamanProps {
@@ -33,6 +35,7 @@ interface FormPeminjamanProps {
   daftarPinjam: DetailPeminjaman[];
   clearDaftarPinjam: () => void;
   onSuccess: () => void;
+  onPrintSurat: (loanId: string) => void;
   onCancel: () => void;
 }
 
@@ -41,15 +44,15 @@ export default function FormPeminjaman({
   daftarPinjam,
   clearDaftarPinjam,
   onSuccess,
+  onPrintSurat,
   onCancel,
 }: FormPeminjamanProps) {
   const allBarang = getBarang().filter((b) => b.status === "aktif");
 
-  const toDateStr = (d: Date) => d.toISOString().split("T")[0];
-  const todayStr = toDateStr(new Date());
+  const todayStr = getLocalDateString();
   const twoDaysLater = new Date();
   twoDaysLater.setDate(twoDaysLater.getDate() + 2);
-  const defaultEndStr = toDateStr(twoDaysLater);
+  const defaultEndStr = getLocalDateString(twoDaysLater);
 
   const [step, setStep] = useState<1 | 2>(1);
 
@@ -61,8 +64,11 @@ export default function FormPeminjaman({
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [warningMsg, setWarningMsg] = useState<string | null>(null);
-  const [isSubmitted, setIsSubmitted] = useState(false);
-  const [generatedCode, setGeneratedCode] = useState("");
+  const [submittedLoan, setSubmittedLoan] = useState<Peminjaman | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const requestId = useRef(crypto.randomUUID());
+  const submitting = useRef(false);
+  const pendingRequest = useRef<(Peminjaman & { persetujuan_pembina: boolean }) | null>(null);
 
   const [suratNamaKegiatan, setSuratNamaKegiatan] = useState("");
   const [suratTanggal, setSuratTanggal] = useState(todayStr);
@@ -75,13 +81,14 @@ export default function FormPeminjaman({
   const [suratTempat, setSuratTempat] = useState("SMAN 1 Sentolo");
   const [suratKetua, setSuratKetua] = useState("");
   const [suratNisKetua, setSuratNisKetua] = useState("");
+  const [hasPembinaApproval, setHasPembinaApproval] = useState(false);
 
   useEffect(() => {
     if (tglMulai && tglKembali) {
       const start = new Date(tglMulai);
       const end = new Date(tglKembali);
       const diffTime = Math.abs(end.getTime() - start.getTime());
-      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+      const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24)) + 1;
 
       if (end < start) {
         setErrorMsg("Tanggal pengembalian rencana tidak boleh sebelum tanggal mulai.");
@@ -98,6 +105,10 @@ export default function FormPeminjaman({
   }, [tglMulai, tglKembali]);
 
   const isGuruRole = currentUser.role === "guru";
+  const needsSuratData = kategoriKegiatan === 'osis' || kategoriKegiatan === 'ekskul';
+  const inclusiveDurationDays = tglMulai && tglKembali
+    ? Math.floor((new Date(tglKembali + 'T12:00:00').getTime() - new Date(tglMulai + 'T12:00:00').getTime()) / 86400000) + 1
+    : 0;
   const identifierLabel = isGuruRole ? "NIP" : "NIS";
   const identifierPlaceholder = isGuruRole ? "Contoh: 198001011234567890" : "Contoh: 12345";
   const identifierValidationMessage = isGuruRole ? "NIP" : "NIS";
@@ -106,16 +117,19 @@ export default function FormPeminjaman({
     if (!tglMulai) return "Tanggal mulai wajib diisi.";
     if (!tglKembali) return "Tanggal pengembalian rencana wajib diisi.";
     if (!keperluan.trim()) return "Harap isi deskripsi keperluan kegiatan peminjaman.";
-    if (!suratNamaKegiatan.trim()) return "Harap isi nama kegiatan untuk surat.";
-    if (!suratTanggal) return "Harap pilih tanggal pelaksanaan.";
-    if (!suratTanggal) return "Harap isi tanggal surat.";
-    if (!suratWaktuMulai) return "Harap isi waktu mulai kegiatan.";
-    if (!suratWaktuSelesai) return "Harap isi waktu selesai kegiatan.";
-    if (!suratTempat.trim()) return "Harap isi tempat kegiatan untuk surat.";
-    if (!suratKetua.trim()) return "Harap isi nama ketua panitia.";
-    if (!suratNisKetua.trim()) return `Harap isi ${identifierValidationMessage.toLowerCase()}.`;
-    if (!/^\d+$/.test(suratNisKetua)) return `${identifierValidationMessage} hanya boleh berisi angka.`;
-    if (isGuruRole && suratNisKetua.length !== 18) return "NIP harus terdiri dari 18 digit angka.";
+    if (needsSuratData) {
+      if (!suratNamaKegiatan.trim()) return "Harap isi nama kegiatan untuk surat.";
+      if (!suratTanggal) return "Harap pilih tanggal pelaksanaan.";
+      if (suratTanggal < tglMulai || suratTanggal > tglKembali) return "Tanggal kegiatan harus berada dalam periode peminjaman.";
+      if (!suratWaktuMulai) return "Harap isi waktu mulai kegiatan.";
+      if (!suratWaktuSelesai) return "Harap isi waktu selesai kegiatan.";
+      if (suratWaktuMulai >= suratWaktuSelesai) return "Waktu selesai kegiatan harus setelah waktu mulai.";
+      if (!suratTempat.trim()) return "Harap isi tempat kegiatan untuk surat.";
+      if (!suratKetua.trim()) return "Harap isi nama ketua panitia.";
+      if (!suratNisKetua.trim()) return `Harap isi ${identifierValidationMessage.toLowerCase()}.`;
+      if (!/^\d+$/.test(suratNisKetua)) return `${identifierValidationMessage} hanya boleh berisi angka.`;
+      if (isGuruRole && suratNisKetua.length !== 18) return "NIP harus terdiri dari 18 digit angka.";
+    }
     return null;
   };
 
@@ -125,6 +139,21 @@ export default function FormPeminjaman({
     }
   };
 
+  const getAvailabilityError = () => {
+    const currentBarang = getBarang();
+    const currentLoans = getPeminjaman();
+    for (const item of daftarPinjam) {
+      const match = currentBarang.find((barang) => barang.id === item.barang_id);
+      if (!match || match.status !== "aktif") {
+        return "Terdapat barang yang tidak valid atau sedang tidak tersedia. Muat ulang katalog.";
+      }
+      const available = getAvailableQuantityForPeriod(match, tglMulai, tglKembali, currentLoans);
+      if (item.jumlah > available) {
+        return "Stok " + match.nama + " tidak mencukupi pada rentang tanggal tersebut. Tersedia: " + available + " unit.";
+      }
+    }
+    return null;
+  };
   const handleNextStep = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -147,6 +176,18 @@ export default function FormPeminjaman({
       return;
     }
 
+    const availabilityError = getAvailabilityError();
+    if (availabilityError) {
+      setErrorMsg(availabilityError);
+      return;
+    }
+
+    const durationDays = inclusiveDurationDays;
+    if (durationDays > 7 && !hasPembinaApproval) {
+      setErrorMsg('Untuk peminjaman lebih dari 7 hari, konfirmasikan persetujuan wali kelas atau pembina.');
+      return;
+    }
+
     const validationError = validateRequiredFields();
     if (validationError) {
       setErrorMsg(validationError);
@@ -156,83 +197,66 @@ export default function FormPeminjaman({
     setStep(2);
   };
 
-  const handleSubmit = () => {
-    if (daftarPinjam.length === 0) return;
-    // Ambil data stok TERBARU saat submit (bukan snapshot saat halaman dibuka),
-    // agar validasi akurat jika stok sudah berubah sejak form dibuka.
-    const currentBarang = getBarang();
-    for (const item of daftarPinjam) {
-      const match = currentBarang.find((b) => b.id === item.barang_id);
-      if (!match || match.status !== "aktif") {
-        setErrorMsg("Terdapat barang yang tidak valid atau sedang tidak tersedia. Muat ulang katalog.");
-        return;
-      }
-      if (item.jumlah > match.stok_tersedia) {
-        setErrorMsg(`Stok ${match.nama} tidak mencukupi. Tersedia: ${match.stok_tersedia} unit.`);
-        return;
-      }
+  const handleSubmit = async () => {
+    if (submitting.current || daftarPinjam.length === 0) return;
+    // Periksa lagi saat submit untuk menutup perubahan stok setelah halaman review dibuka.
+    const availabilityError = getAvailabilityError();
+    if (availabilityError && !pendingRequest.current) {
+      setErrorMsg(availabilityError);
+      return;
     }
 
-    const loans = getPeminjaman();
-    const year = new Date().getFullYear();
-    const prefix = `PJM-${year}-`;
-    const maxSeq = loans.reduce((max, l) => {
-      if (!l.kode.startsWith(prefix)) return max;
-      const n = parseInt(l.kode.slice(prefix.length), 10);
-      return isNaN(n) ? max : Math.max(max, n);
-    }, 0);
-    const code = prefix + String(maxSeq + 1).padStart(3, "0");
-    setGeneratedCode(code);
-
+    setIsSubmitting(true);
     const newPeminjaman: Peminjaman = {
-      id: "PJM-" + Date.now(),
-      kode: code,
+      id: requestId.current,
+      kode: '', // Assigned by the server after the request is accepted.
       peminjam_id: currentUser.id,
       peminjam_nama: currentUser.nama,
       peminjam_role: currentUser.role,
       peminjam_kelas: currentUser.kelas_jabatan,
-      status: "menunggu_surat",
-      tgl_pengajuan: new Date().toISOString().split("T")[0],
+      status: needsSuratData ? 'menunggu_surat' : 'menunggu_verifikasi',
+      tgl_pengajuan: getLocalDateString(),
       tgl_mulai: tglMulai,
       tgl_kembali_rencana: tglKembali,
       keperluan: keperluan.trim(),
       kategori_kegiatan: kategoriKegiatan,
       catatan_peminjam: catatan.trim(),
       items: daftarPinjam,
-      surat_nama_kegiatan: suratNamaKegiatan.trim(),
-      surat_hari: derivedHari,
-      surat_tanggal_kegiatan: suratTanggal,
-      surat_waktu_mulai: suratWaktuMulai,
-      surat_waktu_selesai: suratWaktuSelesai,
-      surat_tempat: suratTempat.trim(),
-      surat_ketua_panitia: suratKetua.trim(),
-      surat_nis_ketua: suratNisKetua.trim(),
+      surat_nama_kegiatan: needsSuratData ? suratNamaKegiatan.trim() : undefined,
+      surat_hari: needsSuratData ? derivedHari : undefined,
+      surat_tanggal_kegiatan: needsSuratData ? suratTanggal : undefined,
+      surat_waktu_mulai: needsSuratData ? suratWaktuMulai : undefined,
+      surat_waktu_selesai: needsSuratData ? suratWaktuSelesai : undefined,
+      surat_tempat: needsSuratData ? suratTempat.trim() : undefined,
+      surat_ketua_panitia: needsSuratData ? suratKetua.trim() : undefined,
+      surat_nis_ketua: needsSuratData ? suratNisKetua.trim() : undefined,
     };
 
-    // Reservasi stok: kurangi stok_tersedia saat pengajuan dibuat agar
-    // tidak terjadi over-booking oleh pengajuan lain yang masih menunggu.
-    // Pakai snapshot stok yang sama dengan validasi di atas (currentBarang).
-    const reservedBarang = currentBarang.map((b) => {
-      const item = daftarPinjam.find((it) => it.barang_id === b.id);
-      if (item) {
-        return { ...b, stok_tersedia: Math.max(0, b.stok_tersedia - item.jumlah) };
-      }
-      return b;
-    });
-    saveBarang(reservedBarang);
-
-    savePeminjaman([newPeminjaman, ...loans]);
-    clearDaftarPinjam();
-    setIsSubmitted(true);
+    // Ketersediaan dihitung dari stok total dan semua jadwal yang bertabrakan.
+    // Stok global tidak dikurangi hanya karena tanggal peminjaman berada di masa depan.
+    try {
+      submitting.current = true;
+      pendingRequest.current ||= { ...newPeminjaman, persetujuan_pembina: hasPembinaApproval };
+      const saved = await createLoan(pendingRequest.current);
+      clearDaftarPinjam();
+      setSubmittedLoan(saved.loan);
+    } catch (error) {
+      if (error instanceof ApiError && error.status >= 400 && error.status < 500) { pendingRequest.current = null; requestId.current = crypto.randomUUID(); }
+      setErrorMsg(pendingRequest.current ? 'Hasil pengiriman belum dapat dipastikan. Tekan Kirim lagi untuk memeriksa pengajuan yang sama.' : error instanceof Error ? error.message : 'Pengajuan belum dapat dikirim. Coba lagi.');
+    } finally {
+      submitting.current = false;
+      setIsSubmitting(false);
+    }
   };
 
   // ── Input classes ──
-  const inputClass = "w-full h-9 px-3 bg-gray-50 border border-gray-300 rounded-md text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition-all";
-  const selectClass = "w-full h-9 px-3 bg-gray-50 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500";
+  const inputClass = "w-full h-11 px-3 bg-gray-50 border border-gray-300 rounded-md text-sm text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition-all";
+  const selectClass = "w-full h-11 px-3 bg-gray-50 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500";
   const labelClass = "block text-xs font-medium text-gray-600 mb-1";
 
   // ── Success page ──
-  if (isSubmitted) {
+  if (submittedLoan) {
+    const requiresLetter = ['osis', 'ekskul'].includes(submittedLoan.kategori_kegiatan);
     return (
       <div className="p-4 md:p-6 max-w-lg mx-auto font-sans">
         <div className="bg-white border border-gray-200 rounded-xl shadow-sm p-6 text-center space-y-5 animate-fade-in">
@@ -247,29 +271,42 @@ export default function FormPeminjaman({
 
           <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 text-left space-y-2">
             <div className="flex justify-between border-b border-gray-100 pb-2 text-xs">
-              <span className="text-gray-400 font-medium">Kode Transaksi:</span>
-              <span className="font-semibold text-[#334155]">{generatedCode}</span>
+              <span className="text-gray-500 font-medium">Kode Transaksi:</span>
+              <span className="font-semibold text-[#334155]">{submittedLoan.kode}</span>
             </div>
             <div className="flex justify-between border-b border-gray-100 pb-2 text-xs">
-              <span className="text-gray-400 font-medium">Tanggal Mulai:</span>
-              <span className="font-medium text-gray-700">{tglMulai}</span>
+              <span className="text-gray-500 font-medium">Tanggal Mulai:</span>
+              <span className="font-medium text-gray-700">{submittedLoan.tgl_mulai}</span>
             </div>
             <div className="flex justify-between text-xs">
-              <span className="text-gray-400 font-medium">Estimasi Peninjauan:</span>
-              <span className="font-medium text-gray-500">Maksimum 1×24 Jam Kerja</span>
+              <span className="text-gray-500 font-medium">Tahap Berikutnya:</span>
+              <span className="font-medium text-gray-700">{requiresLetter ? 'Cetak dan serahkan surat fisik ke TU' : 'Verifikasi oleh petugas TU'}</span>
             </div>
           </div>
 
           <p className="text-xs text-gray-600 leading-relaxed bg-green-50 p-3 border border-green-100 rounded-lg text-left">
-            Notifikasi status persetujuan akan diterbitkan di dashboard Anda. Sampaikan lembar pengajuan fisik apabila diperlukan verifikasi silang.
+            Pantau status persetujuan melalui Peminjaman Saya. {requiresLetter ? 'Cetak dan serahkan surat pengajuan fisik kepada Tata Usaha.' : 'Pengajuan ini tidak memerlukan surat fisik dan langsung masuk antrean verifikasi.'}
           </p>
 
-          <button
-            onClick={onSuccess}
-            className="w-full bg-[#334155] hover:bg-[#1E293B] text-white font-medium h-10 rounded-lg text-sm transition-all cursor-pointer"
-          >
-            Kembali ke Dashboard Saya
-          </button>
+          <div className="space-y-3">
+            {requiresLetter && (
+              <button
+                type="button"
+                onClick={() => onPrintSurat(submittedLoan.id)}
+                className="w-full flex items-center justify-center gap-2 bg-[#334155] hover:bg-[#1E293B] text-white font-medium min-h-11 px-4 py-2 rounded-lg text-sm transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700"
+              >
+                <Printer className="w-4 h-4" aria-hidden="true" />
+                Cetak Surat
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onSuccess}
+              className={`w-full font-medium min-h-11 px-4 py-2 rounded-lg text-sm transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 ${requiresLetter ? 'border border-gray-300 bg-white hover:bg-gray-50 text-slate-700' : 'bg-[#334155] hover:bg-[#1E293B] text-white'}`}
+            >
+              Lihat Peminjaman Saya
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -281,6 +318,8 @@ export default function FormPeminjaman({
       {/* Header */}
       <div className="flex items-center gap-3">
         <button
+          type="button"
+          aria-label="Kembali ke katalog"
           onClick={onCancel}
           className="p-2 bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-200 rounded-lg shrink-0 cursor-pointer transition"
         >
@@ -288,19 +327,19 @@ export default function FormPeminjaman({
         </button>
         <div>
           <h2 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
-            <ShoppingBag className="w-5 h-5 text-gray-400" />
+            <ShoppingBag className="w-5 h-5 text-gray-500" />
             Formulir Peminjaman
           </h2>
-          <span className="text-xs text-gray-400 block mt-0.5">SMAN 1 Sentolo · DI Yogyakarta</span>
+          <span className="text-xs text-gray-500 block mt-0.5">SMAN 1 Sentolo · DI Yogyakarta</span>
         </div>
       </div>
 
       {/* Step Indicator */}
       <div className="flex items-center gap-2">
-        <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium ${step >= 1 ? 'bg-[#334155] text-white' : 'bg-gray-200 text-gray-400'}`}>1</div>
+        <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium ${step >= 1 ? 'bg-[#334155] text-white' : 'bg-gray-200 text-gray-500'}`}>1</div>
         <div className={`flex-1 h-0.5 ${step >= 2 ? 'bg-[#334155]' : 'bg-gray-200'}`}></div>
-        <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium ${step >= 2 ? 'bg-[#334155] text-white' : 'bg-gray-200 text-gray-400'}`}>2</div>
-        <span className="text-xs text-gray-400">{step === 1 ? 'Data Kegiatan' : 'Review & Kirim'}</span>
+        <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium ${step >= 2 ? 'bg-[#334155] text-white' : 'bg-gray-200 text-gray-500'}`}>2</div>
+        <span className="text-xs text-gray-500">{step === 1 ? 'Data Kegiatan' : 'Review & Kirim'}</span>
       </div>
 
       <form
@@ -311,13 +350,13 @@ export default function FormPeminjaman({
           <div className="space-y-5 animate-fade-in">
             {/* Error & Warning */}
             {errorMsg && (
-              <div className="p-3 bg-red-50 text-xs text-red-700 border border-red-200 rounded-lg flex items-start gap-2">
+              <div role="alert" aria-live="assertive" className="p-3 bg-red-50 text-xs text-red-700 border border-red-200 rounded-lg flex items-start gap-2">
                 <Info className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{errorMsg}</span>
               </div>
             )}
             {warningMsg && (
-              <div className="p-3 bg-amber-50 text-xs text-amber-800 border-l-2 border-amber-400 rounded-lg flex items-start gap-2">
+              <div role="status" aria-live="polite" className="p-3 bg-amber-50 text-xs text-amber-800 border-l-2 border-amber-400 rounded-lg flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{warningMsg}</span>
               </div>
@@ -335,7 +374,7 @@ export default function FormPeminjaman({
                     <div key={index} className="flex justify-between items-center bg-gray-50 p-2.5 rounded-lg border border-gray-200">
                       <div className="flex-1">
                         <p className="font-medium text-sm text-gray-800">{matchedProp ? matchedProp.nama : "Unknown"}</p>
-                        <p className="text-xs text-gray-400">{matchedProp?.kode}</p>
+                        <p className="text-xs text-gray-500">{matchedProp?.kode}</p>
                       </div>
                       <div className="bg-[#334155] text-white px-2.5 py-1 rounded-lg text-xs font-medium min-w-[3.5rem] text-center">
                         {item.jumlah} unit
@@ -350,7 +389,7 @@ export default function FormPeminjaman({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="tgl_mulai" className={`${labelClass} flex items-center gap-1`}>
-                  <Calendar className="w-3.5 h-3.5 text-gray-400" />
+                  <Calendar className="w-3.5 h-3.5 text-gray-500" />
                   Rencana Tanggal Mulai
                 </label>
                 <input
@@ -365,7 +404,7 @@ export default function FormPeminjaman({
               </div>
               <div>
                 <label htmlFor="tgl_kembali" className={`${labelClass} flex items-center gap-1`}>
-                  <Calendar className="w-3.5 h-3.5 text-gray-400" />
+                  <Calendar className="w-3.5 h-3.5 text-gray-500" />
                   Selesai Peminjaman
                 </label>
                 <input
@@ -410,7 +449,8 @@ export default function FormPeminjaman({
               </div>
             </div>
 
-            {/* Surat Data Section */}
+            {/* Surat hanya diperlukan untuk kegiatan organisasi/acara. */}
+            {needsSuratData ? (
             <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-4">
               <p className="text-xs font-medium text-gray-500 uppercase tracking-wide border-b border-gray-200 pb-2">
                 Data Surat Cetak
@@ -418,8 +458,8 @@ export default function FormPeminjaman({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className={labelClass}>Nama Kegiatan (Untuk Surat)</label>
-                  <input
+                  <label htmlFor="surat_nama_kegiatan" className={labelClass}>Nama Kegiatan (Untuk Surat)</label>
+                  <input id="surat_nama_kegiatan"
                     type="text"
                     placeholder="Contoh: Hari Kartini"
                     value={suratNamaKegiatan}
@@ -429,8 +469,8 @@ export default function FormPeminjaman({
                   />
                 </div>
                 <div>
-                  <label className={labelClass}>Tempat Kegiatan</label>
-                  <input
+                  <label htmlFor="surat_tempat" className={labelClass}>Tempat Kegiatan</label>
+                  <input id="surat_tempat"
                     type="text"
                     placeholder="Contoh: SMAN 1 Sentolo"
                     value={suratTempat}
@@ -443,8 +483,8 @@ export default function FormPeminjaman({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label className={labelClass}>Hari & Tanggal Pelaksanaan</label>
-                  <input
+                  <label htmlFor="surat_tanggal" className={labelClass}>Hari & Tanggal Pelaksanaan</label>
+                  <input id="surat_tanggal" min={tglMulai} max={tglKembali}
                     type="date"
                     value={suratTanggal}
                     onChange={(e) => setSuratTanggal(e.target.value)}
@@ -457,23 +497,23 @@ export default function FormPeminjaman({
                   )}
                 </div>
                 <div>
-                  <label className={labelClass}>Waktu Mulai</label>
-                  <input type="time" value={suratWaktuMulai} onChange={(e) => setSuratWaktuMulai(e.target.value)} className={inputClass} required />
+                  <label htmlFor="surat_waktu_mulai" className={labelClass}>Waktu Mulai</label>
+                  <input id="surat_waktu_mulai" type="time" value={suratWaktuMulai} onChange={(e) => setSuratWaktuMulai(e.target.value)} className={inputClass} required />
                 </div>
                 <div>
-                  <label className={labelClass}>Waktu Selesai</label>
-                  <input type="time" value={suratWaktuSelesai} onChange={(e) => setSuratWaktuSelesai(e.target.value)} className={inputClass} required />
+                  <label htmlFor="surat_waktu_selesai" className={labelClass}>Waktu Selesai</label>
+                  <input id="surat_waktu_selesai" type="time" value={suratWaktuSelesai} onChange={(e) => setSuratWaktuSelesai(e.target.value)} className={inputClass} required />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-gray-200">
                 <div>
-                  <label className={labelClass}>Nama Ketua Panitia</label>
-                  <input type="text" placeholder="Masukkan nama ketua" value={suratKetua} onChange={(e) => setSuratKetua(e.target.value)} className={inputClass} required />
+                  <label htmlFor="surat_ketua" className={labelClass}>Nama Ketua Panitia</label>
+                  <input id="surat_ketua" type="text" placeholder="Masukkan nama ketua" value={suratKetua} onChange={(e) => setSuratKetua(e.target.value)} className={inputClass} required />
                 </div>
                 <div>
-                  <label className={labelClass}>{identifierLabel}</label>
-                  <input
+                  <label htmlFor="surat_identitas" className={labelClass}>{identifierLabel}</label>
+                  <input id="surat_identitas"
                     type="text"
                     inputMode="numeric"
                     pattern="[0-9]*"
@@ -487,6 +527,23 @@ export default function FormPeminjaman({
                 </div>
               </div>
             </div>
+            ) : (
+              <div className="bg-blue-50/60 border border-blue-100 rounded-lg p-4 text-xs text-slate-700">
+                Data ketua panitia dan surat organisasi tidak diperlukan untuk peminjaman kelas atau pribadi. Penanggung jawab transaksi adalah {currentUser.nama}.
+              </div>
+            )}
+
+            {tglMulai && tglKembali && inclusiveDurationDays > 7 && (
+              <label className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={hasPembinaApproval}
+                  onChange={(e) => setHasPembinaApproval(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>Saya telah memperoleh persetujuan wali kelas atau pembina untuk peminjaman lebih dari 7 hari.</span>
+              </label>
+            )}
 
             {/* Catatan */}
             <div>
@@ -500,7 +557,7 @@ export default function FormPeminjaman({
                 placeholder="Tuliskan kelengkapan tambahan yang dibutuhkan (Maks 200 karakter)..."
                 value={catatan}
                 onChange={(e) => setCatatan(e.target.value)}
-                className="w-full px-3 py-2 bg-gray-50 border border-gray-300 rounded-md text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 resize-none"
+                className="w-full px-3 py-2 bg-gray-50 border border-gray-300 rounded-md text-sm text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 resize-none"
               />
             </div>
 
@@ -540,7 +597,7 @@ export default function FormPeminjaman({
                     <div key={index} className="flex justify-between items-center bg-gray-50 p-2.5 rounded-lg border border-gray-200">
                       <div className="flex-1">
                         <p className="font-medium text-sm text-gray-800">{matched ? matched.nama : "Barang tidak dikenal"}</p>
-                        <p className="text-xs text-gray-400">{matched?.kode}</p>
+                        <p className="text-xs text-gray-500">{matched?.kode}</p>
                       </div>
                       <div className="bg-[#334155] text-white px-2.5 py-1 rounded-lg text-xs font-medium min-w-[3.5rem] text-center">
                         {item.jumlah} unit
@@ -577,6 +634,7 @@ export default function FormPeminjaman({
             <div className="pt-4 border-t border-gray-100 flex justify-between items-center gap-3">
               <button
                 type="button"
+                disabled={isSubmitting || Boolean(pendingRequest.current)}
                 onClick={() => setStep(1)}
                 className="px-4 py-2.5 bg-white hover:bg-gray-50 border border-gray-200 text-gray-700 text-sm font-medium rounded-lg transition cursor-pointer"
               >
@@ -584,10 +642,11 @@ export default function FormPeminjaman({
               </button>
               <button
                 type="submit"
+                disabled={isSubmitting}
                 className="flex-1 max-w-sm bg-[#334155] hover:bg-[#1E293B] text-white text-sm font-medium rounded-lg py-2.5 flex justify-center items-center gap-1.5 active:scale-95 transition cursor-pointer"
               >
                 <Send className="w-4 h-4" />
-                Ajukan Peminjaman
+                {isSubmitting ? 'Menyinkronkan...' : 'Ajukan Peminjaman'}
               </button>
             </div>
           </div>

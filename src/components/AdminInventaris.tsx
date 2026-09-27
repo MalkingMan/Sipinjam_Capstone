@@ -3,10 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { User, Barang, Kategori, BarangStatus } from '../types';
-import { getBarang, getKategori, getPeminjaman, saveBarang, saveKategori } from '../data/db';
+import { getBarang, getKategori, getPeminjaman, saveItem, deleteItem, createKategori, hydrateFromBackend } from '../data/db';
 import { Plus, Edit, Trash2, Search, X, Database, ChevronDown, Check } from 'lucide-react';
+import { getMaxReservedQuantity } from '../dateAvailability';
+import ConfirmDialog from './ConfirmDialog';
+import { useAccessibleDialog } from '../useAccessibleDialog';
 
 interface AdminInventarisProps {
   key?: any;
@@ -19,6 +22,12 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
   const [selectedKategori, setSelectedKategori] = useState('semua');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingBarang, setEditingBarang] = useState<Barang | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Barang | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const saving = useRef(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const closeInventoryDialog = useCallback(() => setIsModalOpen(false), []);
+  const inventoryDialogRef = useAccessibleDialog<HTMLDivElement>(isModalOpen, closeInventoryDialog);
 
   const [kode, setKode] = useState('');
   const [nama, setNama] = useState('');
@@ -36,6 +45,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
   const [showAddKat, setShowAddKat] = useState(false);
   const [newKatNama, setNewKatNama] = useState('');
   const katDropRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -49,16 +59,35 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
-  const handleAddKategori = () => {
+  const handleImageFile = (file?: File) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setNotice('Silakan pilih file gambar JPG, PNG, atau WEBP.');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setNotice('Ukuran gambar maksimal 2 MB agar penyimpanan browser tetap aman.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      if (event.target?.result) setFoto(event.target.result as string);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleAddKategori = async () => {
     const nama = newKatNama.trim();
     if (!nama) return;
     const newKat: Kategori = { id: `KAT-${Date.now()}`, nama, ikon: 'Package' };
-    saveKategori([...getKategori(), newKat]);
-    setKategoriId(newKat.id);
+    try {
+    const result = await createKategori(newKat);
+    setKategoriId(result.kategori.id);
     setShowAddKat(false);
     setNewKatNama('');
     setIsKatDropdownOpen(false);
     onRefresh();
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Kategori belum tersimpan.'); }
   };
 
   const barangList = getBarang();
@@ -98,32 +127,42 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
     setStatus(b.status);
     setDeskripsi(b.deskripsi);
     setSpecMerk(b.spesifikasi?.Merk || '');
-    setSpecFitur(b.spesifikasi?.Fitur || b.spesifikasi?.Resolusi || b.spesifikasi?.Pembesaran || '');
+    setSpecFitur(b.spesifikasi?.Kondisi || b.spesifikasi?.Fitur || b.spesifikasi?.Resolusi || b.spesifikasi?.Pembesaran || '');
     setIsModalOpen(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving.current) return;
+    saving.current = true; setIsSaving(true);
+    try {
     if (!nama.trim() || !kode.trim() || !lokasi.trim() || !deskripsi.trim()) {
-      alert('Mohon isi seluruh field wajib.');
+      setNotice('Mohon isi seluruh field wajib.');
       return;
     }
 
+    if (editingBarang) {
+      const minimumStock = getMaxReservedQuantity(editingBarang.id, getPeminjaman());
+      if (stokTotal < minimumStock) {
+        setNotice(`Stok total tidak dapat lebih kecil dari ${minimumStock} unit yang masih dialokasikan pada jadwal aktif.`);
+        return;
+      }
+    }
+
     const currentBarangList = getBarang();
-    const specObject: { [key: string]: string } = {};
+    const specObject: { [key: string]: string } = { ...(editingBarang?.spesifikasi || {}) };
     if (specMerk.trim()) specObject['Merk'] = specMerk.trim();
     if (specFitur.trim()) specObject['Kondisi'] = specFitur.trim();
 
     if (editingBarang) {
-      const diff = stokTotal - editingBarang.stok_total;
-      const nextTersedia = Math.max(0, editingBarang.stok_tersedia + diff);
+      const nextTersedia = Math.min(stokTotal, editingBarang.stok_tersedia);
       const updated = currentBarangList.map((b) => {
         if (b.id === editingBarang.id) {
           return { ...b, kode: kode.trim().toUpperCase(), nama: nama.trim(), kategori_id: kategoriId, foto: foto.trim(), stok_total: stokTotal, stok_tersedia: nextTersedia, lokasi: lokasi.trim(), status, deskripsi: deskripsi.trim(), spesifikasi: specObject };
         }
         return b;
       });
-      saveBarang(updated);
+      await saveItem({ ...updated.find(b => b.id === editingBarang.id)!, version: editingBarang.version }, true);
     } else {
       const newBarang: Barang = {
         id: `BRG-${Date.now()}`,
@@ -138,46 +177,58 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
         deskripsi: deskripsi.trim(),
         spesifikasi: specObject
       };
-      saveBarang([...currentBarangList, newBarang]);
+      await saveItem(newBarang, false);
     }
 
     setIsModalOpen(false);
     onRefresh();
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Barang belum tersimpan.'); await hydrateFromBackend(); }
+    finally { saving.current = false; setIsSaving(false); }
   };
 
   const handleDelete = (barangId: string) => {
     const barangTarget = barangList.find(b => b.id === barangId);
     if (!barangTarget) return;
     // Barang terkunci jika ada transaksi aktif yang mereservasi/memakainya:
-    // menunggu_surat, menunggu, disetujui (stok direservasi) atau dipinjam/terlambat.
-    const lockedStatuses = ['menunggu_surat', 'menunggu', 'disetujui', 'dipinjam', 'terlambat'];
+    // Barang tidak boleh dihapus selama masih terkait reservasi atau peminjaman aktif.
+    const lockedStatuses = ['menunggu_surat', 'menunggu_verifikasi', 'menunggu', 'disetujui', 'dipinjam', 'terlambat'];
     const blockingLoan = allLoans.find(
       (l) => lockedStatuses.includes(l.status) &&
              l.items.some((it) => it.barang_id === barangId)
     );
     if (blockingLoan) {
-      alert(`Sistem Menolak Aksi: Barang ini sedang terkait transaksi aktif (${blockingLoan.kode} — ${blockingLoan.status.replace('_', ' ')}). Selesaikan/tolak transaksi tersebut, atau ubah status barang menjadi "Nonaktif/Perawatan" terlebih dahulu.`);
+      setNotice(`Barang terkait transaksi aktif (${blockingLoan.kode} — ${blockingLoan.status.replace('_', ' ')}). Selesaikan atau tolak transaksi tersebut terlebih dahulu.`);
       return;
     }
-    const response = confirm(`Hapus "${barangTarget.nama}" secara permanen?`);
-    if (response) {
-      const updated = barangList.filter(b => b.id !== barangId);
-      saveBarang(updated);
-      onRefresh();
-    }
+    setDeleteTarget(barangTarget);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    try { await deleteItem(deleteTarget); }
+    catch (error) { setNotice(error instanceof Error ? error.message : 'Barang belum dapat dihapus.'); setDeleteTarget(null); return; }
+    setDeleteTarget(null);
+    onRefresh();
   };
 
   return (
     <div id="admin_inventaris_view" className="p-4 md:p-6 max-w-7xl mx-auto space-y-6 font-sans">
 
+      {notice && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <span>{notice}</span>
+          <button onClick={() => setNotice(null)} className="font-medium underline">Tutup</button>
+        </div>
+      )}
+
       {/* Title & Actions */}
       <div className="flex justify-between items-center flex-wrap gap-4 pb-4 border-b border-gray-200">
         <div>
           <h2 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
-            <Database className="w-5 h-5 text-gray-400" />
+            <Database className="w-5 h-5 text-gray-500" />
             Inventaris & Sarana SMAN 1 Sentolo
           </h2>
-          <span className="text-xs text-gray-400 block mt-0.5 uppercase tracking-wide">Pencatatan SKU, Lokasi Simpan, serta Volume</span>
+          <span className="text-xs text-gray-500 block mt-0.5 uppercase tracking-wide">Pencatatan SKU, Lokasi Simpan, serta Volume</span>
         </div>
         <button
           onClick={openAddModal}
@@ -212,7 +263,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
           ))}
         </div>
         <div className="relative w-full sm:w-72">
-          <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-400">
+          <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-500">
             <Search className="w-4 h-4" />
           </span>
           <input
@@ -220,7 +271,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
             placeholder="Cari kode/nama..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full text-sm pl-9 pr-3 py-2 text-gray-800 placeholder-gray-400 rounded-lg border border-gray-300 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+            className="w-full text-sm pl-9 pr-3 py-2 text-gray-800 placeholder-gray-500 rounded-lg border border-gray-300 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
           />
         </div>
       </div>
@@ -240,7 +291,14 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
-            {filteredList.map((item) => {
+            {filteredList.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="p-10 text-center">
+                  <p className="text-sm font-semibold text-gray-800">Data inventaris tidak ditemukan</p>
+                  <p className="mt-1 text-xs text-gray-500">Ubah kata pencarian atau pilih kategori lain.</p>
+                </td>
+              </tr>
+            ) : filteredList.map((item) => {
               const available = item.stok_tersedia;
               const total = item.stok_total;
               return (
@@ -248,6 +306,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                   <td className="p-3 pl-4">
                     <div className="w-12 h-9 rounded-lg overflow-hidden border border-gray-200 bg-gray-100">
                       <img
+                        loading="lazy"
                         src={item.foto}
                         alt=""
                         className="w-full h-full object-cover"
@@ -258,7 +317,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                   <td className="p-3 font-medium text-[#334155] text-xs uppercase">{item.kode}</td>
                   <td className="p-3">
                     <span className="font-medium text-gray-900 block text-sm leading-tight">{item.nama}</span>
-                    <span className="text-xs text-gray-400 mt-0.5 block">
+                    <span className="text-xs text-gray-500 mt-0.5 block">
                       {kategoriList.find(c => c.id === item.kategori_id)?.nama || 'Lain-lain'}
                     </span>
                   </td>
@@ -266,7 +325,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                     <span className={`font-bold text-sm ${available === 0 ? 'text-[#B91C1C]' : 'text-[#16A34A]'}`}>
                       {available} / {total}
                     </span>
-                    <span className="text-[10px] text-gray-400 block font-medium uppercase tracking-wide mt-0.5">Unit</span>
+                    <span className="text-[10px] text-gray-500 block font-medium uppercase tracking-wide mt-0.5">Unit</span>
                   </td>
                   <td className="p-3 text-gray-600 text-sm max-w-[120px] truncate" title={item.lokasi}>
                     {item.lokasi}
@@ -308,22 +367,24 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
       {/* Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-gray-900/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl border border-gray-200 w-full max-w-lg overflow-hidden flex flex-col shadow-lg animate-scale-up">
+          <div ref={inventoryDialogRef} role="dialog" aria-modal="true" aria-labelledby="inventory-dialog-title" tabIndex={-1} className="bg-white rounded-2xl border border-gray-200 w-full max-w-lg overflow-hidden flex flex-col shadow-lg animate-scale-up">
 
             {/* Modal Header */}
             <div className="px-5 py-4 border-b border-gray-100 flex justify-between items-center bg-white">
-              <span className="font-semibold text-sm text-gray-900">
+              <span id="inventory-dialog-title" className="font-semibold text-sm text-gray-900">
                 {editingBarang ? 'Edit Detail Inventaris' : 'Tambah Barang Inventaris Baru'}
               </span>
-              <button onClick={() => setIsModalOpen(false)} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-700 transition cursor-pointer">
+              <button type="button" aria-label="Tutup dialog inventaris" onClick={closeInventoryDialog} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-gray-700 transition cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Modal Form */}
             <form onSubmit={handleSave} className="p-5 overflow-y-auto max-h-[75vh] space-y-4">
+              {notice && <p role="alert" className="text-red-700">{notice}</p>}
+              {isSaving && <p role="status">Menyimpan barang…</p>}
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="kode_field" className="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Kode SKU</label>
                   <input
@@ -336,7 +397,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Kategori</label>
+                  <span id="kategori-field-label" className="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Kategori</span>
                   <div className="relative" ref={katDropRef}>
                     {/* Trigger */}
                     <button
@@ -345,7 +406,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                       className="w-full py-2 px-3 border border-gray-300 rounded-md text-sm text-gray-900 bg-gray-50 focus:outline-none focus:ring-1 focus:ring-blue-500 text-left flex justify-between items-center gap-1 cursor-pointer"
                     >
                       <span className="truncate">{kategoriList.find(c => c.id === kategoriId)?.nama || 'Pilih...'}</span>
-                      <ChevronDown className={`w-4 h-4 text-gray-400 shrink-0 transition-transform ${isKatDropdownOpen ? 'rotate-180' : ''}`} />
+                      <ChevronDown className={`w-4 h-4 text-gray-500 shrink-0 transition-transform ${isKatDropdownOpen ? 'rotate-180' : ''}`} />
                     </button>
 
                     {/* Dropdown panel */}
@@ -426,7 +487,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="stok_field" className="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Jumlah Stok Total *</label>
                   <input
@@ -468,7 +529,15 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Foto Inventaris</label>
+                <label htmlFor="foto-inventaris-input" className="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Foto Inventaris</label>
+                <input
+                  ref={fileInputRef}
+                  id="foto-inventaris-input"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(event) => handleImageFile(event.target.files?.[0])}
+                  className="sr-only"
+                />
                 <div
                   className="w-full border-2 border-dashed border-gray-300 rounded-lg p-6 flex flex-col items-center justify-center bg-gray-50 hover:bg-gray-100 transition cursor-pointer relative overflow-hidden"
                   onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('border-blue-400', 'bg-blue-50'); }}
@@ -476,33 +545,22 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                   onDrop={(e) => {
                     e.preventDefault();
                     e.currentTarget.classList.remove('border-blue-400', 'bg-blue-50');
-                    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-                      const file = e.dataTransfer.files[0];
-                      if (!file.type.startsWith('image/')) { alert('Silakan upload file gambar.'); return; }
-                      const reader = new FileReader();
-                      reader.onload = (event) => { if (event.target?.result) setFoto(event.target.result as string); };
-                      reader.readAsDataURL(file);
+                    handleImageFile(e.dataTransfer.files?.[0]);
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label="Pilih foto inventaris, ukuran maksimal 2 MB"
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      fileInputRef.current?.click();
                     }
                   }}
-                  onClick={() => {
-                    const input = document.createElement('input');
-                    input.type = 'file';
-                    input.accept = 'image/*';
-                    input.onchange = (e) => {
-                      const tgt = e.target as HTMLInputElement;
-                      if (tgt.files && tgt.files[0]) {
-                        const file = tgt.files[0];
-                        const reader = new FileReader();
-                        reader.onload = (event) => { if (event.target?.result) setFoto(event.target.result as string); };
-                        reader.readAsDataURL(file);
-                      }
-                    };
-                    input.click();
-                  }}
+                  onClick={() => fileInputRef.current?.click()}
                 >
                   {foto && foto !== 'https://images.unsplash.com/photo-1535016120720-40c646be5580?w=600&auto=format&fit=crop&q=60' ? (
                     <div className="absolute inset-0 w-full h-full">
-                      <img src={foto} alt="Preview" className="w-full h-full object-cover" />
+                      <img loading="lazy" src={foto} alt="Preview inventaris" className="w-full h-full object-cover" />
                       <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity">
                         <span className="text-white text-xs font-medium bg-gray-900/80 px-3 py-1 rounded-lg">Ganti Foto</span>
                       </div>
@@ -510,19 +568,19 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                   ) : (
                     <>
                       <div className="w-10 h-10 bg-gray-200 rounded-full flex items-center justify-center mb-2">
-                        <svg className="w-5 h-5 text-gray-400" fill="none" strokeWidth="2" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                        <svg className="w-5 h-5 text-gray-500" fill="none" strokeWidth="2" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
                       </div>
                       <p className="text-sm font-medium text-gray-700 text-center">Tarik gambar ke sini, atau klik untuk memilih</p>
-                      <p className="text-xs text-gray-400 mt-1">JPG, PNG, WEBP</p>
+                      <p className="text-xs text-gray-500 mt-1">JPG, PNG, WEBP</p>
                     </>
                   )}
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4 bg-gray-50 p-3 rounded-lg border border-gray-100">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-gray-50 p-3 rounded-lg border border-gray-100">
                 <span className="block text-xs font-medium text-gray-500 uppercase tracking-wide col-span-2">Spesifikasi Tambahan:</span>
                 <div>
-                  <label htmlFor="spec_m" className="block text-xs font-medium text-gray-400 uppercase tracking-wide mb-1">Merek</label>
+                  <label htmlFor="spec_m" className="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Merek</label>
                   <input
                     id="spec_m"
                     value={specMerk}
@@ -532,7 +590,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                   />
                 </div>
                 <div>
-                  <label htmlFor="spec_f" className="block text-xs font-medium text-gray-400 uppercase tracking-wide mb-1">Kondisi / Resolusi</label>
+                  <label htmlFor="spec_f" className="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Kondisi / Resolusi</label>
                   <input
                     id="spec_f"
                     value={specFitur}
@@ -566,6 +624,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                 </button>
                 <button
                   type="submit"
+                  disabled={isSaving}
                   className="py-2 px-5 bg-[#334155] hover:bg-[#1E293B] text-white rounded-lg text-sm font-medium transition cursor-pointer"
                 >
                   Simpan SKU
@@ -575,6 +634,15 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
           </div>
         </div>
       )}
+      <ConfirmDialog
+        isOpen={deleteTarget !== null}
+        title="Hapus barang inventaris?"
+        description={`Barang ${deleteTarget?.nama || ''} akan dihapus permanen dari katalog.`}
+        confirmLabel="Hapus Barang"
+        destructive
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

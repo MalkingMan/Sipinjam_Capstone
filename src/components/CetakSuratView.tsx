@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { getBarang, getPeminjaman, getPengaturanSurat } from "../data/db";
+import { getBarang, getPeminjaman, getPengaturanSurat, getCurrentUser, reserveLetterNumber } from "../data/db";
 import { Peminjaman } from "../types";
 import { ArrowLeft, Printer } from "lucide-react";
+import { getLocalDateString } from '../dateAvailability';
 
 export default function CetakSuratView({
   loanId,
@@ -11,18 +12,33 @@ export default function CetakSuratView({
   onBack: () => void;
 }) {
   const [loan, setLoan] = useState<Peminjaman | null>(null);
+  const [numberError, setNumberError] = useState<string | null>(null);
+  const [isNumberLoading, setIsNumberLoading] = useState(false);
+  const [retry, setRetry] = useState(0);
   const allBarang = getBarang();
   const settings = getPengaturanSurat();
 
   useEffect(() => {
-    const data = getPeminjaman().find((l) => l.id === loanId);
-    if (data) setLoan(data);
-  }, [loanId]);
+    let active = true;
+    setLoan(null); setNumberError(null);
+    const user = getCurrentUser();
+    const data = getPeminjaman().find(l => l.id === loanId && (user?.role === 'admin' || l.peminjam_id === user?.id));
+    if (!data) { setNumberError('Pengajuan tidak ditemukan atau tidak dapat diakses.'); return; }
+    setLoan(data);
+    if (!data.surat_nomor) {
+      setIsNumberLoading(true);
+      reserveLetterNumber(loanId).then(result => { if (active) setLoan({ ...data, surat_nomor: result.surat_nomor }); })
+        .catch(error => { if (active) setNumberError(error.message); })
+        .finally(() => { if (active) setIsNumberLoading(false); });
+    }
+    return () => { active = false; };
+  }, [loanId, retry]);
 
   if (!loan)
     return (
       <div className="p-8 text-center text-slate-500">
-        Loading atau data tidak ditemukan.
+        <p role="alert">{numberError || 'Memuat pengajuan…'}</p>
+        <button type="button" onClick={onBack} className="mt-4 underline">Kembali ke daftar peminjaman</button>
       </div>
     );
 
@@ -52,13 +68,31 @@ export default function CetakSuratView({
   };
 
   const handlePrint = () => {
+    if (isNumberLoading) return;
+    if (!loan.surat_nomor) {
+      setNumberError('Nomor surat belum tersedia. Sambungkan backend lalu buka ulang halaman ini.');
+      return;
+    }
     window.print();
   };
+
+  const organizationName = loan.kategori_kegiatan === 'osis'
+    ? 'OSIS SMAN 1 Sentolo'
+    : loan.kategori_kegiatan === 'ekskul'
+      ? 'Ekstrakurikuler SMAN 1 Sentolo'
+      : loan.peminjam_role === 'guru'
+        ? 'Guru SMAN 1 Sentolo'
+        : loan.peminjam_kelas || 'Peminjam SMAN 1 Sentolo';
+  const letterheadTitle = loan.kategori_kegiatan === 'osis'
+    ? 'ORGANISASI SISWA INTRA SEKOLAH'
+    : loan.kategori_kegiatan === 'ekskul'
+      ? 'KEGIATAN EKSTRAKURIKULER'
+      : 'SMA NEGERI 1 SENTOLO';
 
   return (
     <div className="bg-[#E5E7EB] min-h-screen relative font-['Times_New_Roman',_Times,_serif] text-[#1a1a1a] pb-10">
       {/* Toolbar for Preview */}
-      <div className="print:hidden fixed top-4 right-4 bg-[#334155] text-white px-4 py-2.5 rounded-lg shadow-xl flex gap-3 items-center z-50 font-sans text-xs">
+      <div className="print:hidden sticky top-0 mx-2 sm:mx-4 mb-4 ml-auto w-fit max-w-[calc(100%-1rem)] flex-wrap bg-[#334155] text-white px-4 py-2.5 rounded-lg shadow-xl flex gap-3 items-center z-50 font-sans text-xs">
         <button
           onClick={onBack}
           className="flex items-center gap-1.5 hover:bg-white/10 px-2 py-1.5 rounded transition"
@@ -82,8 +116,11 @@ export default function CetakSuratView({
         }
       `}</style>
 
+      {isNumberLoading && <p role="status" className="print:hidden text-center">Menyiapkan nomor surat…</p>}
+      {numberError && <div role="alert" className="print:hidden mx-auto mb-3 max-w-[21cm] rounded-lg border border-red-200 bg-red-50 p-3 font-sans text-sm text-red-700">{numberError}<button type="button" disabled={isNumberLoading} onClick={() => setRetry(n => n + 1)} className="ml-3 underline">Coba lagi</button></div>}
+
       {/* A4 Page Container */}
-      <div className="print-container bg-white mx-auto my-8 p-10 w-[21cm] min-h-[29.7cm] shadow-md relative text-[11.5pt] leading-[1.4]">
+      <div className="print-container bg-white mx-auto my-4 sm:my-8 p-4 sm:p-10 w-full max-w-[21cm] min-h-[29.7cm] shadow-md relative text-[11.5pt] leading-[1.4]">
         {/* KOP SURAT */}
         <div className="flex items-center gap-4 border-b-2 border-[#1a1a1a] pb-1 mb-1">
           <div className="w-[78px] h-[78px] border-[1.5px] border-[#1a1a1a] rounded-full flex items-center justify-center shrink-0 object-cover overflow-hidden">
@@ -99,7 +136,7 @@ export default function CetakSuratView({
           </div>
           <div className="flex-1 text-center">
             <div className="font-bold text-[14pt] tracking-wider">
-              ORGANISASI SISWA INTRA SEKOLAH
+              {letterheadTitle}
             </div>
             <div className="font-bold text-[17pt] tracking-wider leading-tight">
               SMA NEGERI 1 SENTOLO
@@ -118,8 +155,7 @@ export default function CetakSuratView({
             <span>Nomor</span>
             <span>:</span>
             <span>
-              {settings.surat_counter}/XI/OSIS/SMAN 1 SENTOLO/
-              {settings.surat_tahun}
+              {loan.surat_nomor || 'Nomor belum tersedia'}
             </span>
           </div>
           <div className="grid grid-cols-[75px_10px_1fr] gap-1 mb-0.5">
@@ -182,7 +218,7 @@ export default function CetakSuratView({
         </div>
 
         <div className="text-justify mb-3">
-          <p>Maka dengan ini, OSIS SMAN 1 Sentolo bermaksud meminjam:</p>
+          <p>Maka dengan ini, {organizationName} bermaksud meminjam:</p>
         </div>
 
         {/* TABLE */}
@@ -209,7 +245,7 @@ export default function CetakSuratView({
                     {idx + 1}
                   </td>
                   <td className="border border-[#1a1a1a] p-1.5 h-8">
-                    {matchedProp ? matchedProp.nama : "Unknown"}
+                    {item.barang_nama || matchedProp?.nama || 'Barang'}
                   </td>
                   <td className="border border-[#1a1a1a] p-1.5 text-center h-8">
                     {item.jumlah} unit
@@ -240,7 +276,7 @@ export default function CetakSuratView({
 
         {/* SIGNOFF & SIGNATURES */}
         <div className="text-right mb-6 text-[11.5pt]">
-          Sentolo, {getFormatDate(new Date().toISOString().split("T")[0])}
+          Sentolo, {getFormatDate(getLocalDateString())}
         </div>
 
         <div className="grid grid-cols-2 gap-x-8 gap-y-[90px] text-[11.5pt]">
