@@ -33,7 +33,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
   const [nama, setNama] = useState('');
   const [kategoriId, setKategoriId] = useState('');
   const [foto, setFoto] = useState('');
-  const [stokTotal, setStokTotal] = useState(1);
+  const [stokTotal, setStokTotal] = useState<number | ''>(1);
   const [lokasi, setLokasi] = useState('');
   const [status, setStatus] = useState<BarangStatus>('aktif');
   const [deskripsi, setDeskripsi] = useState('');
@@ -136,6 +136,10 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
     if (saving.current) return;
     saving.current = true; setIsSaving(true);
     try {
+    if (stokTotal === '' || !Number.isSafeInteger(stokTotal) || stokTotal < 0 || stokTotal > 2147483647) {
+      setNotice('Isi jumlah stok total dengan bilangan bulat 0–2147483647.');
+      return;
+    }
     if (!nama.trim() || !kode.trim() || !lokasi.trim() || !deskripsi.trim()) {
       setNotice('Mohon isi seluruh field wajib.');
       return;
@@ -367,7 +371,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
       {/* Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-gray-900/50 flex items-center justify-center p-4 z-50">
-          <div ref={inventoryDialogRef} role="dialog" aria-modal="true" aria-labelledby="inventory-dialog-title" tabIndex={-1} className="bg-white rounded-2xl border border-gray-200 w-full max-w-lg overflow-hidden flex flex-col shadow-lg animate-scale-up">
+          <div ref={inventoryDialogRef} role="dialog" aria-modal="true" aria-labelledby="inventory-dialog-title" tabIndex={-1} className="bg-white rounded-2xl border border-gray-200 w-full max-w-2xl overflow-hidden flex flex-col shadow-lg animate-scale-up">
 
             {/* Modal Header */}
             <div className="px-5 py-4 border-b border-gray-100 flex justify-between items-center bg-white">
@@ -492,11 +496,12 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                   <label htmlFor="stok_field" className="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Jumlah Stok Total *</label>
                   <input
                     id="stok_field"
-                    type="number"
-                    min={1}
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
                     value={stokTotal}
                     required
-                    onChange={(e) => setStokTotal(parseInt(e.target.value) || 1)}
+                    onChange={(e) => { const value = e.target.value; if (/^\d*$/.test(value)) setStokTotal(value === '' ? '' : Number(value)); }}
                     className="w-full py-2 px-3 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
                   />
                 </div>
@@ -539,7 +544,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                   className="sr-only"
                 />
                 <div
-                  className="w-full border-2 border-dashed border-gray-300 rounded-lg p-6 flex flex-col items-center justify-center bg-gray-50 hover:bg-gray-100 transition cursor-pointer relative overflow-hidden"
+                  className="w-full h-64 sm:h-80 border-2 border-dashed border-gray-300 rounded-lg p-6 flex flex-col items-center justify-center bg-gray-50 hover:bg-gray-100 transition cursor-pointer relative overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700"
                   onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('border-blue-400', 'bg-blue-50'); }}
                   onDragLeave={(e) => { e.preventDefault(); e.currentTarget.classList.remove('border-blue-400', 'bg-blue-50'); }}
                   onDrop={(e) => {
@@ -560,7 +565,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                 >
                   {foto && foto !== 'https://images.unsplash.com/photo-1535016120720-40c646be5580?w=600&auto=format&fit=crop&q=60' ? (
                     <div className="absolute inset-0 w-full h-full">
-                      <img loading="lazy" src={foto} alt="Preview inventaris" className="w-full h-full object-cover" />
+                      <img loading="lazy" src={foto} alt="Preview inventaris" className="w-full h-full object-contain p-2" />
                       <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity">
                         <span className="text-white text-xs font-medium bg-gray-900/80 px-3 py-1 rounded-lg">Ganti Foto</span>
                       </div>

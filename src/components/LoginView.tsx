@@ -21,9 +21,14 @@ export default function LoginView({ onLoginSuccess, onShowRegister }: LoginViewP
   const [isLoading, setIsLoading] = useState(false);
   const [resetStatus, setResetStatus] = useState<string | null>(null);
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!nisNip || !password) {
+    if (isLoading) return;
+    // Read the fields themselves: password managers may fill without a React change event.
+    const fields = new FormData(e.currentTarget);
+    const username = String(fields.get('username') || '').trim();
+    const currentPassword = String(fields.get('password') || '');
+    if (!username || !currentPassword) {
       setError('NIS / NIP dan password wajib diisi.');
       return;
     }
@@ -32,7 +37,7 @@ export default function LoginView({ onLoginSuccess, onShowRegister }: LoginViewP
     setError(null);
 
     try {
-      const result = await apiLogin(nisNip.trim(), password);
+      const result = await apiLogin(username, currentPassword);
       await onLoginSuccess(result.user as UserType);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login gagal. Silakan coba lagi.');
@@ -79,7 +84,7 @@ export default function LoginView({ onLoginSuccess, onShowRegister }: LoginViewP
             <h2 className="text-base font-semibold text-gray-900 mb-1">Masuk ke akun Anda</h2>
             <p className="text-xs text-gray-500 mb-5">Gunakan Nomor Induk dan kata sandi sekolah.</p>
 
-            <form id="login-form" onSubmit={handleLogin} className="space-y-4">
+            <form id="login-form" name="login" method="post" autoComplete="on" onSubmit={handleLogin} className="space-y-4">
               {error && (
                 <div role="alert" className="p-3 bg-red-50 text-xs text-red-700 border border-red-200 rounded-lg flex items-start gap-2 animate-fade-in">
                   <Info className="w-4 h-4 shrink-0 mt-0.5" />
@@ -103,13 +108,18 @@ export default function LoginView({ onLoginSuccess, onShowRegister }: LoginViewP
                   </div>
                   <input
                     id="nis_nip_field"
+                    name="username"
                     type="text"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     placeholder="Contoh: 12345678"
                     value={nisNip}
                     autoComplete="username"
                     onChange={(e) => setNisNip(e.target.value)}
                     className="w-full h-11 pl-9 pr-3 bg-gray-50 border border-gray-300 rounded-xl text-sm text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-slate-500/30 focus:border-slate-500 focus:bg-white transition-all"
-                    disabled={isLoading}
+                    readOnly={isLoading}
+                    required
                   />
                 </div>
               </div>
@@ -133,13 +143,15 @@ export default function LoginView({ onLoginSuccess, onShowRegister }: LoginViewP
                   </div>
                   <input
                     id="password_field"
+                    name="password"
                     type={showPassword ? 'text' : 'password'}
                     placeholder="Masukkan kata sandi..."
                     value={password}
                     autoComplete="current-password"
                     onChange={(e) => setPassword(e.target.value)}
                     className="w-full h-11 pl-9 pr-10 bg-gray-50 border border-gray-300 rounded-xl text-sm text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-slate-500/30 focus:border-slate-500 focus:bg-white transition-all"
-                    disabled={isLoading}
+                    readOnly={isLoading}
+                    required
                   />
                   <button
                     type="button"

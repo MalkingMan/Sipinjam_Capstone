@@ -1,5 +1,7 @@
 import mysql from 'mysql2/promise';
 import dotenv from 'dotenv';
+import { ensureOrganisasi } from './organisasi.js';
+import { ensurePenanggungJawab } from './penanggung-jawab.js';
 
 dotenv.config();
 
@@ -24,6 +26,32 @@ async function addColumn(table, column, definition) {
 }
 
 try {
+  await ensureOrganisasi(connection);
+  await ensurePenanggungJawab(connection);
+  await addColumn('peminjaman', 'penanggung_jawab_id', 'VARCHAR(50)');
+  await addColumn('organisasi_peminjam', 'pj_nama', 'VARCHAR(100)');
+  await addColumn('organisasi_peminjam', 'pj_identitas', 'VARCHAR(50)');
+  await addColumn('organisasi_peminjam', 'pj_jenis', "VARCHAR(10) NOT NULL DEFAULT 'nis'");
+  await connection.query('CREATE TABLE IF NOT EXISTS migrasi_data (kode VARCHAR(100) PRIMARY KEY)');
+  const [[peopleMigrated]] = await connection.query("SELECT kode FROM migrasi_data WHERE kode = 'penanggung_jawab_mandiri_v1'");
+  if (!peopleMigrated) {
+  await connection.beginTransaction();
+  try {
+  await connection.query(`INSERT IGNORE INTO penanggung_jawab (id,jenis,nama,nip)
+    SELECT UUID(),'guru',TRIM(pj_nama),TRIM(pj_identitas) FROM organisasi_peminjam
+    WHERE jenis = 'kelas' AND TRIM(COALESCE(pj_nama,'')) <> '' AND TRIM(pj_identitas) REGEXP '^[0-9]{18}$'`);
+  await connection.query(`INSERT INTO penanggung_jawab (id,jenis,nama,nip)
+    SELECT UUID(),'pelatih',s.nama,NULL FROM
+    (SELECT DISTINCT TRIM(pj_nama) AS nama FROM organisasi_peminjam WHERE jenis = 'ekskul' AND TRIM(COALESCE(pj_nama,'')) <> '') s
+    WHERE NOT EXISTS (SELECT 1 FROM penanggung_jawab p WHERE p.jenis = 'pelatih' AND p.nama = s.nama)`);
+  await connection.query("INSERT INTO migrasi_data (kode) VALUES ('penanggung_jawab_mandiri_v1')");
+  await connection.commit();
+  } catch (error) { await connection.rollback(); throw error; }
+  }
+  await addColumn('peminjaman', 'surat_identitas_jenis', 'VARCHAR(10)');
+  await addColumn('peminjaman', 'organisasi_id', 'VARCHAR(50)');
+  await addColumn('peminjaman', 'organisasi_kode', 'VARCHAR(30)');
+  await addColumn('peminjaman', 'organisasi_nama', 'VARCHAR(100)');
   if (await hasColumn('peminjaman', 'user_id') && !await hasColumn('peminjaman', 'peminjam_id')) {
     await connection.query('ALTER TABLE peminjaman CHANGE user_id peminjam_id VARCHAR(50) NOT NULL');
   }
@@ -32,6 +60,10 @@ try {
   await addColumn('peminjaman', 'peminjam_kelas', 'VARCHAR(100)');
   await addColumn('peminjaman', 'approver_id', 'VARCHAR(50)');
   await addColumn('peminjaman', 'surat_nama_kegiatan', 'VARCHAR(200)');
+  await addColumn('peminjaman', 'ekstra_nama', 'VARCHAR(100)');
+  await addColumn('peminjaman', 'kelas_nama', 'VARCHAR(100)');
+  await addColumn('peminjaman', 'tgl_ambil_aktual', 'VARCHAR(50)');
+  await addColumn('peminjaman', 'koreksi_pengambilan', 'LONGTEXT');
   await addColumn('peminjaman', 'surat_hari', 'VARCHAR(30)');
   await addColumn('peminjaman', 'surat_tanggal_kegiatan', 'VARCHAR(50)');
   await addColumn('peminjaman', 'surat_waktu_mulai', 'VARCHAR(20)');
@@ -41,7 +73,7 @@ try {
   await addColumn('peminjaman', 'surat_nis_ketua', 'VARCHAR(50)');
   await addColumn('peminjaman', 'surat_nomor', 'VARCHAR(100)');
   await connection.query('ALTER TABLE users MODIFY password VARCHAR(255)');
-  await connection.query("ALTER TABLE peminjaman MODIFY status ENUM('menunggu_surat', 'menunggu_verifikasi', 'menunggu', 'disetujui', 'dipinjam', 'selesai', 'terlambat', 'ditolak', 'dibatalkan') DEFAULT 'menunggu_surat'");
+  await connection.query("ALTER TABLE peminjaman MODIFY status ENUM('menunggu_surat', 'menunggu_verifikasi', 'menunggu', 'disetujui', 'dipinjam', 'selesai', 'terlambat', 'ditolak', 'dibatalkan', 'tidak_diambil') DEFAULT 'menunggu_surat'");
   await addColumn('peminjaman_items', 'kondisi_kembali', "ENUM('baik', 'rusak_ringan', 'rusak_berat', 'hilang')");
   await addColumn('peminjaman_items', 'catatan_kondisi', 'TEXT');
   await addColumn('peminjaman_items', 'barang_nama', 'VARCHAR(150)');

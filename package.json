@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "node tests/frontend-regression.test.mjs && npm --prefix backend test"
+    "test": "node tests/loan-time.test.mjs && node tests/frontend-regression.test.mjs && npm --prefix backend test"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

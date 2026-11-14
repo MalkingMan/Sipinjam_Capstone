@@ -45,8 +45,40 @@ export interface Barang {
 
 // `menunggu` dipertahankan untuk data lama. Pengajuan baru memakai
 // `menunggu_verifikasi` setelah surat fisik diterima petugas.
-export type PeminjamanStatus = 'menunggu_surat' | 'menunggu_verifikasi' | 'menunggu' | 'disetujui' | 'ditolak' | 'dibatalkan' | 'dipinjam' | 'selesai' | 'terlambat';
+export type PeminjamanStatus = 'menunggu_surat' | 'menunggu_verifikasi' | 'menunggu' | 'disetujui' | 'ditolak' | 'dibatalkan' | 'dipinjam' | 'selesai' | 'terlambat' | 'tidak_diambil';
+
+export interface KoreksiPengambilan {
+  hasil: 'belum_kembali' | 'sudah_kembali' | 'tidak_diambil';
+  alasan: string;
+  petugas_id: string;
+  petugas_nama: string;
+  dicatat_pada: string;
+  status_sebelum: string;
+  status_sesudah: string;
+  tgl_ambil_aktual: string | null;
+  tgl_kembali_aktual: string | null;
+}
 export type KategoriKegiatan = 'osis' | 'ekskul' | 'kelas' | 'pribadi';
+export interface OrganisasiPeminjam {
+  id: string;
+  kode: string;
+  nama: string;
+  jenis: 'osis' | 'ekskul' | 'kelas';
+  induk_id: string | null;
+  pj_nama?: string;
+  pj_identitas?: string;
+  pj_jenis?: 'nis' | 'nip' | 'lainnya';
+  aktif: number;
+  version: number;
+}
+export interface PenanggungJawab {
+  id: string;
+  jenis: 'guru' | 'pelatih';
+  nama: string;
+  nip: string | null;
+  aktif: number;
+  version: number;
+}
 
 export interface DetailPeminjaman {
   barang_nama?: string;
@@ -70,9 +102,17 @@ export interface Peminjaman {
   tgl_mulai: string; // ISO Date YYYY-MM-DD
   tgl_kembali_rencana: string; // ISO Date YYYY-MM-DD
   tgl_kembali_aktual?: string; // ISO Date YYYY-MM-DD
+  tgl_ambil_aktual?: string;
+  koreksi_pengambilan?: KoreksiPengambilan;
   status: PeminjamanStatus;
   keperluan: string; // brief descriptions
   kategori_kegiatan: KategoriKegiatan;
+  ekstra_nama?: string;
+  kelas_nama?: string;
+  kelas_id?: string;
+  organisasi_id?: string;
+  organisasi_kode?: string;
+  organisasi_nama?: string;
   catatan_peminjam?: string;
   catatan_admin?: string; // reasons for rejection/revisions
   items: DetailPeminjaman[];
@@ -86,5 +126,7 @@ export interface Peminjaman {
   surat_tempat?: string;
   surat_ketua_panitia?: string;
   surat_nis_ketua?: string;
+  surat_identitas_jenis?: 'nis' | 'nip' | 'lainnya';
+  penanggung_jawab_id?: string;
   surat_nomor?: string;
 }

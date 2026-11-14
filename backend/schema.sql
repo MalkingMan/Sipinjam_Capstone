@@ -12,10 +12,33 @@ CREATE TABLE IF NOT EXISTS users (
   organisasi VARCHAR(100)
 );
 
+CREATE TABLE IF NOT EXISTS organisasi_peminjam (
+  id VARCHAR(50) PRIMARY KEY,
+  kode VARCHAR(30) NOT NULL UNIQUE,
+  nama VARCHAR(100) NOT NULL,
+  jenis ENUM('osis','ekskul','kelas') NOT NULL,
+  induk_id VARCHAR(50) NULL,
+  pj_nama VARCHAR(100),
+  pj_identitas VARCHAR(50),
+  pj_jenis VARCHAR(10) NOT NULL DEFAULT 'nis',
+  aktif TINYINT NOT NULL DEFAULT 1,
+  version INT NOT NULL DEFAULT 1,
+  FOREIGN KEY (induk_id) REFERENCES organisasi_peminjam(id)
+);
+
 CREATE TABLE IF NOT EXISTS kategori (
   id VARCHAR(50) PRIMARY KEY,
   nama VARCHAR(100) NOT NULL,
   ikon VARCHAR(50)
+);
+
+CREATE TABLE IF NOT EXISTS penanggung_jawab (
+  id VARCHAR(50) PRIMARY KEY,
+  jenis ENUM('guru','pelatih') NOT NULL,
+  nama VARCHAR(100) NOT NULL,
+  nip VARCHAR(18) NULL UNIQUE,
+  aktif TINYINT NOT NULL DEFAULT 1,
+  version INT NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS barang (
@@ -42,13 +65,20 @@ CREATE TABLE IF NOT EXISTS peminjaman (
   peminjam_role ENUM('admin', 'guru', 'siswa') NOT NULL,
   peminjam_kelas VARCHAR(100),
   approver_id VARCHAR(50),
-  status ENUM('menunggu_surat', 'menunggu_verifikasi', 'menunggu', 'disetujui', 'dipinjam', 'selesai', 'terlambat', 'ditolak', 'dibatalkan') DEFAULT 'menunggu_surat',
+  status ENUM('menunggu_surat', 'menunggu_verifikasi', 'menunggu', 'disetujui', 'dipinjam', 'selesai', 'terlambat', 'ditolak', 'dibatalkan', 'tidak_diambil') DEFAULT 'menunggu_surat',
+  tgl_ambil_aktual VARCHAR(50),
+  koreksi_pengambilan LONGTEXT,
   tgl_pengajuan VARCHAR(50) NOT NULL,
   tgl_mulai VARCHAR(50) NOT NULL,
   tgl_kembali_rencana VARCHAR(50) NOT NULL,
   tgl_kembali_aktual VARCHAR(50),
   keperluan VARCHAR(200) NOT NULL,
   kategori_kegiatan VARCHAR(50),
+  ekstra_nama VARCHAR(100),
+  kelas_nama VARCHAR(100),
+  organisasi_id VARCHAR(50),
+  organisasi_kode VARCHAR(30),
+  organisasi_nama VARCHAR(100),
   catatan_peminjam TEXT,
   catatan_admin TEXT,
   kode VARCHAR(50) NOT NULL,
@@ -60,6 +90,8 @@ CREATE TABLE IF NOT EXISTS peminjaman (
   surat_tempat VARCHAR(200),
   surat_ketua_panitia VARCHAR(100),
   surat_nis_ketua VARCHAR(50),
+  surat_identitas_jenis VARCHAR(10),
+  penanggung_jawab_id VARCHAR(50),
   surat_nomor VARCHAR(100),
   FOREIGN KEY (peminjam_id) REFERENCES users(id) ON DELETE CASCADE,
   FOREIGN KEY (approver_id) REFERENCES users(id) ON DELETE SET NULL

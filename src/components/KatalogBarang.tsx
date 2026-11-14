@@ -486,7 +486,7 @@ export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, is
                         )}
                         {isAvailable ? (
                           <span className="absolute top-2 right-2 bg-green-50 text-green-700 text-xs font-medium px-2 py-0.5 rounded-full border border-green-200">
-                            Stok fisik: {barang.stok_total}
+                            Stok fisik: {barang.stok_tersedia} / {barang.stok_total}
                           </span>
                         ) : (
                           <span className="absolute top-2 right-2 bg-red-50 text-red-600 text-xs font-medium px-2 py-0.5 rounded-full border border-red-200">

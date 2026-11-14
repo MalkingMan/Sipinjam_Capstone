@@ -155,9 +155,9 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
           ) : (
             <div className="space-y-3">
               {myLoans.slice(0, 3).map((loan) => {
-                const steps = ['Diajukan', ['osis', 'ekskul'].includes(loan.kategori_kegiatan) ? 'Surat diterima' : 'Verifikasi', 'Disetujui', 'Diambil', 'Kembali'];
+                const steps = ['Diajukan', 'Surat diterima', 'Disetujui', 'Diambil', 'Kembali'];
                 const stepIdx = getStepIndex(loan.status);
-                const isRejectedOrDelayed = loan.status === 'ditolak' || loan.status === 'dibatalkan' || loan.status === 'terlambat';
+                const isRejectedOrDelayed = loan.status === 'ditolak' || loan.status === 'dibatalkan' || loan.status === 'terlambat' || loan.status === 'tidak_diambil';
 
                 return (
                   <div key={loan.id} className="bg-white border border-gray-200 rounded-xl p-4 hover:border-gray-300 transition-colors">
@@ -186,6 +186,7 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
                       {loan.status === 'disetujui' && (
                         <span className="bg-green-50 text-green-700 text-xs font-medium px-2.5 py-0.5 rounded-full whitespace-nowrap">Disetujui</span>
                       )}
+                      {loan.status === 'tidak_diambil' && <span className="bg-gray-100 text-gray-700 text-xs font-medium px-2.5 py-0.5 rounded-full whitespace-nowrap">Tidak Diambil</span>}
                       {loan.status === 'dipinjam' && (
                         <span className="bg-blue-50 text-blue-700 text-xs font-medium px-2.5 py-0.5 rounded-full whitespace-nowrap">Dipinjam</span>
                       )}
