@@ -4,7 +4,9 @@
  */
 
 import { User, UserRole } from '../types';
-import { ShieldCheck, LogOut, LayoutDashboard, Boxes, ClipboardList, Info, Database, ShoppingBag, History, UserCog } from 'lucide-react';
+import { LogOut, LayoutDashboard, Boxes, ClipboardList, Info, Database, ShoppingBag, History, UserCog } from 'lucide-react';
+
+const schoolLogoUrl = new URL('../../Logo.png', import.meta.url).href;
 
 interface NavbarProps {
   currentUser: User;
@@ -59,9 +61,13 @@ export default function Navbar({ currentUser, activeTab, setActiveTab, onLogout,
             className="flex items-center gap-2.5 cursor-pointer group"
             onClick={() => setActiveTab('dashboard')}
           >
-            <div className="w-9 h-9 bg-slate-700 flex items-center justify-center rounded-xl shadow-sm group-hover:bg-slate-800 transition-colors">
-              <ShieldCheck className="w-5 h-5 text-white" />
-            </div>
+            <img
+              src={schoolLogoUrl}
+              alt="Logo SMA Negeri 1 Sentolo"
+              width={48}
+              height={48}
+              className="w-12 h-12 shrink-0 object-contain"
+            />
             <div className="text-left">
               <span className="font-bold text-base text-gray-900 block leading-none tracking-tight">SIPINJAM</span>
               <span className="text-[11px] text-gray-500 leading-none block mt-1">SMAN 1 Sentolo</span>

@@ -22,7 +22,7 @@ export async function apiRequest<T>(path: string, method = 'GET', body?: unknown
     throw new Error('Server belum dapat dihubungi. Periksa koneksi lalu coba lagi.');
   } finally { window.clearTimeout(timeout); }
 }
-export interface BootstrapData { users: import('../types').User[]; kategori: import('../types').Kategori[]; barang: import('../types').Barang[]; peminjaman: import('../types').Peminjaman[]; pengaturan: import('./db').PengaturanSurat | null; }
+export interface BootstrapData { users: import('../types').User[]; kategori: import('../types').Kategori[]; barang: import('../types').Barang[]; peminjaman: import('../types').Peminjaman[]; penanggung_jawab?: import('../types').PenanggungJawab[]; organisasi?: import('../types').OrganisasiPeminjam[]; pengaturan: import('./db').PengaturanSurat | null; }
 export const apiBootstrap = () => apiRequest<BootstrapData>('/api/bootstrap');
 export const apiLogin = (nis_nip: string, password: string) => apiRequest<{ user: import('../types').User }>('/api/login', 'POST', { nis_nip, password });
 export const apiLogout = () => apiRequest('/api/logout', 'POST');

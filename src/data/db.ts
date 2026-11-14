@@ -1,4 +1,4 @@
-import { User, Kategori, Barang, Peminjaman, DetailPeminjaman } from '../types';
+import { User, Kategori, Barang, Peminjaman, DetailPeminjaman, OrganisasiPeminjam } from '../types';
 import { apiBootstrap, apiRequest, BootstrapData } from './api';
 
 export interface PengaturanSurat {
@@ -71,6 +71,12 @@ async function mutate<T>(path: string, method: string, body: unknown, apply?: (r
 }
 export const getUsers = () => data.users;
 export const getKategori = () => data.kategori;
+export const getOrganisasi = () => data.organisasi || [];
+export const getPenanggungJawab = () => data.penanggung_jawab || [];
+export const savePenanggungJawab = (person: Omit<import('../types').PenanggungJawab, 'id' | 'version'> & { id?: string; version?: number }) => mutate<{ person: import('../types').PenanggungJawab }>(person.id ? `/api/penanggung-jawab/${encodeURIComponent(person.id)}` : '/api/penanggung-jawab', person.id ? 'PATCH' : 'POST', person, r => { data.penanggung_jawab = [...getPenanggungJawab().filter(p => p.id !== r.person.id),r.person]; });
+export const deletePenanggungJawab = (person: import('../types').PenanggungJawab) => mutate(`/api/penanggung-jawab/${encodeURIComponent(person.id)}`,'DELETE',{ version: person.version },() => { data.penanggung_jawab = getPenanggungJawab().filter(p => p.id !== person.id); });
+export const deleteOrganisasi = (organisasi: OrganisasiPeminjam) => mutate(`/api/organisasi-peminjam/${encodeURIComponent(organisasi.id)}`, 'DELETE', { version: organisasi.version }, () => { data.organisasi = getOrganisasi().filter(o => o.id !== organisasi.id); });
+export const saveOrganisasi = (organisasi: Omit<OrganisasiPeminjam, 'id' | 'version'> & { id?: string; version?: number }) => mutate<{ organisasi: OrganisasiPeminjam }>(organisasi.id ? `/api/organisasi-peminjam/${encodeURIComponent(organisasi.id)}` : '/api/organisasi-peminjam', organisasi.id ? 'PATCH' : 'POST', organisasi, r => { data.organisasi = [...getOrganisasi().filter(o => o.id !== r.organisasi.id), r.organisasi]; });
 export const getBarang = () => data.barang;
 export const getPeminjaman = () => data.peminjaman;
 export const getPengaturanSurat = () => data.pengaturan || defaults();
@@ -79,6 +85,14 @@ export const saveItem = (barang: Barang, existing: boolean) => mutate<{ barang: 
 export const deleteItem = (barang: Barang) => mutate(`/api/barang/${encodeURIComponent(barang.id)}`, 'DELETE', { version: barang.version }, () => { data.barang = data.barang.filter(b => b.id !== barang.id); });
 const mergeLoan = (r: { loan: Peminjaman }) => { data.peminjaman = [r.loan, ...data.peminjaman.filter(l => l.id !== r.loan.id)]; };
 export const createLoan = (loan: Peminjaman & { persetujuan_pembina: boolean }) => mutate<{ loan: Peminjaman }>('/api/peminjaman', 'POST', loan, mergeLoan);
+export interface PickupCorrectionPayload {
+  hasil: 'belum_kembali' | 'sudah_kembali' | 'tidak_diambil';
+  alasan: string;
+  tgl_ambil_aktual?: string;
+  tgl_kembali_aktual?: string;
+  items?: DetailPeminjaman[];
+}
+export const correctPickup = (loan: Peminjaman, payload: PickupCorrectionPayload) => mutate<{ loan: Peminjaman }>(`/api/peminjaman/${encodeURIComponent(loan.id)}/koreksi-pengambilan`, 'POST', { ...payload, version: loan.version }, mergeLoan);
 export type LoanAction = 'confirm_letter' | 'approve' | 'reject' | 'cancel' | 'deliver' | 'return';
 export const actOnLoan = (loan: Peminjaman, action: LoanAction, note?: string, items?: DetailPeminjaman[]) => mutate<{ loan: Peminjaman }>(`/api/peminjaman/${encodeURIComponent(loan.id)}/action`, 'POST', { action, version: loan.version, note, items }, mergeLoan);
 export const reserveLetterNumber = (id: string) => mutate<{ surat_nomor: string }>(`/api/peminjaman/${encodeURIComponent(id)}/nomor-surat`, 'POST', {}, r => {

@@ -9,6 +9,8 @@ import { getPeminjaman, getBarang, actOnLoan, LoanAction, hydrateFromBackend } f
 import { fmtTgl } from '../utils';
 import { getLocalDateString } from '../dateAvailability';
 import ConfirmDialog from './ConfirmDialog';
+import PickupCorrectionDialog from './PickupCorrectionDialog';
+import PickupCorrectionRecord from './PickupCorrectionRecord';
 import { useAccessibleDialog } from '../useAccessibleDialog';
 import { Clock, Boxes, AlertTriangle, Database, Check, X, Info, User as UserIcon, MessageSquare, RefreshCw, ClipboardList } from 'lucide-react';
 
@@ -23,12 +25,15 @@ type BottomTab = 'menunggu' | 'disetujui' | 'dipinjam' | 'selesai' | 'semua';
 export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboardProps) {
   const [selectedLoan, setSelectedLoan] = useState<Peminjaman | null>(null);
   const [activeListTab, setActiveListTab] = useState<BottomTab>('menunggu');
+  const [pendingRole, setPendingRole] = useState<'siswa' | 'guru'>('guru');
   const [adminNote, setAdminNote] = useState('');
   const [returnConditions, setReturnConditions] = useState<Record<string, 'baik' | 'rusak_ringan' | 'rusak_berat' | 'hilang'>>({});
   const [returnNotes, setReturnNotes] = useState<Record<string, string>>({});
   const [isRejecting, setIsRejecting] = useState(false);
   const [isReturning, setIsReturning] = useState(false);
   const [detailLoan, setDetailLoan] = useState<Peminjaman | null>(null);
+  const [correctionLoan, setCorrectionLoan] = useState<Peminjaman | null>(null);
+  const closeCorrection = useCallback(() => setCorrectionLoan(null), []);
   const [confirmation, setConfirmation] = useState<{ type: 'approve' | 'deliver'; loanId: string } | null>(null);
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -45,7 +50,8 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
   const activeCount = allLoans.filter((l) => l.status === 'dipinjam').length;
   const overdueCount = allLoans.filter((l) => l.status === 'terlambat').length;
   const approvedCount = allLoans.filter((l) => l.status === 'disetujui').length;
-  const doneCount = allLoans.filter((l) => l.status === 'selesai' || l.status === 'ditolak' || l.status === 'dibatalkan').length;
+  const doneCount = allLoans.filter((l) => ['selesai', 'ditolak', 'dibatalkan', 'tidak_diambil'].includes(l.status)).length;
+  const missedPickups = allLoans.filter(l => l.status === 'disetujui' && l.tgl_kembali_rencana < getLocalDateString());
   const totalItemCount = allBarang.length;
 
   const getFilteredLoans = () => {
@@ -53,6 +59,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
       case 'menunggu':
         return allLoans
           .filter((l) => l.status === 'menunggu_surat' || l.status === 'menunggu_verifikasi' || l.status === 'menunggu')
+          .filter((l) => l.peminjam_role === pendingRole)
           .sort((a, b) => {
             const priorityDifference = Number(b.peminjam_role === 'guru') - Number(a.peminjam_role === 'guru');
             return priorityDifference || new Date(a.tgl_pengajuan).getTime() - new Date(b.tgl_pengajuan).getTime();
@@ -60,7 +67,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
       case 'dipinjam':
         return allLoans.filter((l) => l.status === 'dipinjam' || l.status === 'terlambat' || l.status === 'disetujui');
       case 'selesai':
-        return allLoans.filter((l) => l.status === 'selesai' || l.status === 'ditolak' || l.status === 'dibatalkan');
+        return allLoans.filter((l) => ['selesai', 'ditolak', 'dibatalkan', 'tidak_diambil'].includes(l.status));
       default:
         return allLoans;
     }
@@ -121,6 +128,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
       case 'terlambat': return 'Terlambat';
       case 'ditolak': return 'Ditolak';
       case 'dibatalkan': return 'Dibatalkan Peminjam';
+      case 'tidak_diambil': return 'Tidak Diambil';
       default: return status;
     }
   };
@@ -221,6 +229,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
 
         {/* Left: Loans List */}
         <div className="lg:col-span-2 space-y-4">
+          {missedPickups.length > 0 && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 space-y-2"><p>{missedPickups.length} pengajuan disetujui sudah melewati jadwal. Periksa apakah barang sudah diambil.</p><button type="button" onClick={() => { setActiveListTab('dipinjam'); setSelectedLoan(missedPickups[0]); }} className="min-h-11 px-3 rounded-lg border border-amber-400 font-medium">Periksa Pengambilan</button></div>}
 
           {/* Tab bar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-2 rounded-2xl border border-gray-200 shadow-soft">
@@ -248,11 +257,19 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                   activeListTab === 'selesai' ? 'bg-[#334155] text-white' : 'text-gray-600 hover:bg-gray-100'
                 }`}
               >
-                Selesai/Ditolak/Dibatalkan ({doneCount})
+                Riwayat Akhir ({doneCount})
               </button>
             </div>
           </div>
 
+          {activeListTab === 'menunggu' && (
+            <div role="group" aria-label="Antrean pengajuan berdasarkan peran" className="flex flex-wrap gap-2">
+              {(['guru', 'siswa'] as const).map(role => {
+                const count = allLoans.filter(l => l.peminjam_role === role && ['menunggu_surat', 'menunggu_verifikasi', 'menunggu'].includes(l.status)).length;
+                return <button key={role} type="button" aria-pressed={pendingRole === role} onClick={() => { setPendingRole(role); setSelectedLoan(null); }} className={`min-h-11 rounded-lg border px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 ${pendingRole === role ? 'bg-slate-700 text-white border-slate-700' : 'bg-white text-slate-700 border-gray-200 hover:bg-gray-50'}`}>{role === 'guru' ? 'Menunggu Guru' : 'Menunggu Siswa'} ({count})</button>;
+              })}
+            </div>
+          )}
           {/* List */}
           {filteredLoans.length === 0 ? (
             <div className="bg-white border border-gray-200 rounded-xl p-12 text-center">
@@ -331,10 +348,10 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                           <div className="flex items-center gap-2">
                             <span className="bg-green-50 text-green-700 text-xs font-medium px-2.5 py-0.5 rounded-full">Belum Diambil</span>
                             <button
-                              onClick={() => setConfirmation({ type: 'deliver', loanId: loan.id })}
+                              onClick={(event) => { event.stopPropagation(); if (loan.tgl_kembali_rencana < getLocalDateString()) setCorrectionLoan(loan); else setConfirmation({ type: 'deliver', loanId: loan.id }); }}
                               className="bg-[#334155] hover:bg-[#1E293B] text-white font-medium text-xs px-3 py-1.5 rounded-lg transition-all cursor-pointer"
                             >
-                              Sudah Diambil
+                              {loan.tgl_kembali_rencana < getLocalDateString() ? 'Koreksi Pengambilan' : 'Sudah Diambil'}
                             </button>
                           </div>
                         )}
@@ -359,6 +376,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                         {loan.status === 'ditolak' && (
                           <span className="bg-red-50 text-red-600 text-xs font-medium px-2.5 py-0.5 rounded-full">Ditolak</span>
                         )}
+                        {loan.status === 'tidak_diambil' && <span className="bg-gray-100 text-gray-700 text-xs font-medium px-2.5 py-0.5 rounded-full">Tidak Diambil</span>}
                       </>
                     )}
                   </div>
@@ -528,17 +546,19 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                       <Check className="w-3.5 h-3.5" />
                       Telah Disetujui TU
                     </p>
-                    <p className="text-gray-500">Siswa/Guru bersangkutan siap mengambil inventaris fisik.</p>
+                    <p className="text-gray-600">{selectedLoan.tgl_kembali_rencana < getLocalDateString() ? 'Jadwal sudah berlalu. Catat kondisi pengambilan sebenarnya melalui koreksi.' : 'Siswa/Guru bersangkutan siap mengambil inventaris fisik.'}</p>
                     <button
-                      onClick={() => setConfirmation({ type: 'deliver', loanId: selectedLoan.id })}
+                      onClick={() => selectedLoan.tgl_kembali_rencana < getLocalDateString() ? setCorrectionLoan(selectedLoan) : setConfirmation({ type: 'deliver', loanId: selectedLoan.id })}
                       className="w-full py-2 bg-[#334155] text-white font-medium rounded-lg hover:bg-[#1E293B] transition cursor-pointer mt-1 text-xs"
                     >
-                      Konfirmasi Barang Sudah Diambil
+                      {selectedLoan.tgl_kembali_rencana < getLocalDateString() ? 'Koreksi Pengambilan' : 'Konfirmasi Barang Sudah Diambil'}
                     </button>
                   </div>
                 )}
 
                 {/* BORROWED → RETURN */}
+                <PickupCorrectionRecord loan={selectedLoan} />
+                {selectedLoan.status === 'tidak_diambil' && <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">Pengajuan ditutup karena barang tidak pernah diambil.</p>}
                 {(selectedLoan.status === 'dipinjam' || selectedLoan.status === 'terlambat') && (
                   <div className="pt-3 border-t border-gray-100">
                     <button
@@ -581,6 +601,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
         </div>
       </div>
 
+      {correctionLoan && <PickupCorrectionDialog key={correctionLoan.id} loan={correctionLoan} onClose={closeCorrection} onSaved={(loan) => { setCorrectionLoan(null); setSelectedLoan(loan); setActiveListTab(loan.status === 'terlambat' ? 'dipinjam' : 'selesai'); onRefresh(); }} />}
       <ConfirmDialog
         error={actionError}
         isOpen={confirmation !== null}
@@ -731,7 +752,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                 <p className="text-xs text-gray-500">{detailLoan.peminjam_kelas} · {detailLoan.peminjam_role.toUpperCase()}</p>
                 <div className="flex flex-wrap gap-1.5 pt-1.5">
                   <span className="bg-gray-100 text-gray-600 border border-gray-200 text-[11px] font-medium px-2 py-0.5 rounded">
-                    {getKategoriLabel(detailLoan.kategori_kegiatan)}
+                    {detailLoan.organisasi_nama || getKategoriLabel(detailLoan.kategori_kegiatan)}
                   </span>
                 </div>
                 <p className="text-xs text-gray-600 mt-1.5 leading-snug">"{detailLoan.keperluan}"</p>
@@ -754,6 +775,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                 <div className="p-2.5 border border-gray-100 rounded-lg bg-gray-50">
                   <span className="text-[11px] text-gray-500 block font-medium uppercase tracking-wide">Kembali Aktual</span>
                   <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{fmtTgl(detailLoan.tgl_kembali_aktual)}</span>
+                  <span className="block text-xs text-gray-600 mt-1">Diisi otomatis saat TU mengonfirmasi penerimaan barang.</span>
                 </div>
               </div>
 
@@ -797,6 +819,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                 </div>
               )}
 
+              <PickupCorrectionRecord loan={detailLoan} />
               {/* Rincian Pengembalian (selesai) */}
               {detailLoan.status === 'selesai' && (
                 <div className="p-3 bg-green-50/50 rounded-lg border border-green-100 space-y-1">

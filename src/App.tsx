@@ -254,6 +254,8 @@ export default function App() {
           <FormPeminjaman
             currentUser={currentUser}
             daftarPinjam={daftarPinjam}
+            onUpdateQty={handleUpdateDaftarPinjam}
+            onRemoveItem={handleRemoveFromDaftar}
             clearDaftarPinjam={() => { clearDaftarPinjam(currentUser.id); setDaftarPinjam([]); }}
             onPrintSurat={(loanId) => navigate(`cetak_surat_${loanId}`)}
             onSuccess={() => {

@@ -27,12 +27,16 @@ export default function CetakSuratView({
     setLoan(data);
     if (!data.surat_nomor) {
       setIsNumberLoading(true);
-      reserveLetterNumber(loanId).then(result => { if (active) setLoan({ ...data, surat_nomor: result.surat_nomor }); })
+      reserveLetterNumber(loanId)
+        .then(result => { if (active) setLoan({ ...data, surat_nomor: result.surat_nomor }); })
         .catch(error => { if (active) setNumberError(error.message); })
         .finally(() => { if (active) setIsNumberLoading(false); });
-    }
+    } else setIsNumberLoading(false);
     return () => { active = false; };
   }, [loanId, retry]);
+
+  if(isNumberLoading) return <div role="status" className="p-6 text-center">Menyiapkan nomor surat…</div>;
+  if(numberError && loan) return <div className="p-6 space-y-3"><p role="alert" className="text-red-700">{numberError}</p><button type="button" onClick={()=>setRetry(n=>n+1)} className="min-h-11 rounded-lg border px-4">Coba Lagi</button><button type="button" onClick={onBack} className="min-h-11 rounded-lg border px-4">Kembali</button></div>;
 
   if (!loan)
     return (
@@ -76,17 +80,17 @@ export default function CetakSuratView({
     window.print();
   };
 
-  const organizationName = loan.kategori_kegiatan === 'osis'
+  const organizationName = loan.organisasi_nama ? `${loan.organisasi_nama} — SMAN 1 Sentolo` : loan.kategori_kegiatan === 'osis'
     ? 'OSIS SMAN 1 Sentolo'
     : loan.kategori_kegiatan === 'ekskul'
-      ? 'Ekstrakurikuler SMAN 1 Sentolo'
+      ? `${loan.ekstra_nama || 'Ekstrakurikuler'} SMAN 1 Sentolo`
       : loan.peminjam_role === 'guru'
         ? 'Guru SMAN 1 Sentolo'
         : loan.peminjam_kelas || 'Peminjam SMAN 1 Sentolo';
-  const letterheadTitle = loan.kategori_kegiatan === 'osis'
+  const letterheadTitle = loan.organisasi_nama ? loan.organisasi_nama.toUpperCase() : loan.kategori_kegiatan === 'osis'
     ? 'ORGANISASI SISWA INTRA SEKOLAH'
     : loan.kategori_kegiatan === 'ekskul'
-      ? 'KEGIATAN EKSTRAKURIKULER'
+      ? `EKSTRAKURIKULER ${loan.ekstra_nama?.toUpperCase() || ''}`
       : 'SMA NEGERI 1 SENTOLO';
 
   return (
@@ -291,12 +295,12 @@ export default function CetakSuratView({
           </div>
 
           <div className="text-center">
-            <div className="mb-[60px]">Ketua Panitia,</div>
+            <div className="mb-[60px]">{loan.kategori_kegiatan === 'kelas' ? 'Guru Penanggung Jawab,' : loan.kategori_kegiatan === 'ekskul' ? 'Pembina / Pelatih,' : 'Penanggung Jawab Kegiatan,'}</div>
             <div className="font-bold underline underline-offset-2">
               {loan.surat_ketua_panitia || loan.peminjam_nama}
             </div>
             <div className="text-[10.5pt] mt-0.5">
-              {loan.peminjam_role === "guru" ? `NIP ${loan.surat_nis_ketua || "-"}` : `NIS ${loan.surat_nis_ketua || "-"}`}
+              {(loan.surat_identitas_jenis || (loan.peminjam_role === 'guru' ? 'nip' : 'nis')) === 'lainnya' ? loan.surat_nis_ketua || '' : `${(loan.surat_identitas_jenis || (loan.peminjam_role === 'guru' ? 'nip' : 'nis')).toUpperCase()} ${loan.surat_nis_ketua || '-'}`}
             </div>
           </div>
 

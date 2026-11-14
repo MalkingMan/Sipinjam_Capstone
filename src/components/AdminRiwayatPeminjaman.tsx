@@ -10,6 +10,7 @@ import { Peminjaman } from '../types';
 import { fmtTgl } from '../utils';
 import { getLocalDateString } from '../dateAvailability';
 import { useAccessibleDialog } from '../useAccessibleDialog';
+import PickupCorrectionRecord from './PickupCorrectionRecord';
 
 export default function AdminRiwayatPeminjaman() {
   const allLoans = getPeminjaman();
@@ -59,6 +60,8 @@ export default function AdminRiwayatPeminjaman() {
         return 'Ditolak';
       case 'dibatalkan':
         return 'Dibatalkan Peminjam';
+      case 'tidak_diambil':
+        return 'Tidak Diambil';
       default:
         return status;
     }
@@ -315,7 +318,7 @@ export default function AdminRiwayatPeminjaman() {
                 </p>
                 <div className="flex flex-wrap gap-1.5 pt-1.5">
                   <span className="bg-gray-100 text-gray-600 border border-gray-200 text-[11px] font-medium px-2 py-0.5 rounded">
-                    {getKategoriLabel(selectedLoan.kategori_kegiatan)}
+                    {selectedLoan.organisasi_nama || getKategoriLabel(selectedLoan.kategori_kegiatan)}
                   </span>
                 </div>
                 <p className="text-xs text-gray-600 mt-1.5 leading-snug">"{selectedLoan.keperluan}"</p>
@@ -362,9 +365,11 @@ export default function AdminRiwayatPeminjaman() {
                 <div className="p-2.5 border border-gray-100 rounded-lg bg-gray-50">
                   <span className="text-[11px] text-gray-500 block font-medium uppercase tracking-wide">Kembali Aktual</span>
                   <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{fmtTgl(selectedLoan.tgl_kembali_aktual)}</span>
+                  <span className="block text-xs text-gray-600 mt-1">Dicatat saat TU menerima barang, atau melalui koreksi kejadian sebenarnya.</span>
                 </div>
               </div>
 
+              <PickupCorrectionRecord loan={selectedLoan} />
               {/* Notes */}
               {selectedLoan.catatan_peminjam && (
                 <div className="p-3 bg-amber-50/40 rounded-lg border border-amber-100">

@@ -18,7 +18,7 @@ interface PeminjamanSayaProps {
 }
 
 export default function PeminjamanSaya({ currentUser, onSelectPeminjaman, onNavigate }: PeminjamanSayaProps) {
-  const [filter, setFilter] = useState<'semua' | 'menunggu' | 'dipinjam' | 'selesai' | 'ditolak' | 'dibatalkan' | 'terlambat'>('semua');
+  const [filter, setFilter] = useState<'semua' | 'menunggu' | 'dipinjam' | 'selesai' | 'ditolak' | 'dibatalkan' | 'terlambat' | 'tidak_diambil'>('semua');
   const [loanToCancel, setLoanToCancel] = useState<Peminjaman | null>(null);
   const [actionError, setActionError] = useState('');
 
@@ -40,7 +40,9 @@ export default function PeminjamanSaya({ currentUser, onSelectPeminjaman, onNavi
     { key: 'terlambat', label: 'Terlambat (' + myLoans.filter(l => l.status === 'terlambat').length + ')' },
     { key: 'selesai', label: 'Selesai (' + myLoans.filter(l => l.status === 'selesai').length + ')' },
     { key: 'ditolak', label: 'Ditolak (' + myLoans.filter(l => l.status === 'ditolak').length + ')' },
-    { key: 'dibatalkan', label: 'Dibatalkan (' + myLoans.filter(l => l.status === 'dibatalkan').length + ')' },  ];
+    { key: 'dibatalkan', label: 'Dibatalkan (' + myLoans.filter(l => l.status === 'dibatalkan').length + ')' },
+    { key: 'tidak_diambil', label: 'Tidak Diambil (' + myLoans.filter(l => l.status === 'tidak_diambil').length + ')' },
+  ];
 
   const handleCancel = async (loan: Peminjaman) => {
     setActionError('');
@@ -109,7 +111,7 @@ export default function PeminjamanSaya({ currentUser, onSelectPeminjaman, onNavi
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 id={`loan-title-${loan.id}`} className="min-w-0 font-semibold text-sm text-[#334155] [overflow-wrap:anywhere]">{loan.kode}</h3>
                   <span className="bg-gray-100 text-gray-600 border border-gray-200 text-xs font-medium px-2 py-0.5 rounded uppercase shrink-0">
-                    {loan.kategori_kegiatan}
+                    {loan.organisasi_nama || loan.kategori_kegiatan}
                   </span>
                 </div>
 
@@ -158,6 +160,7 @@ export default function PeminjamanSaya({ currentUser, onSelectPeminjaman, onNavi
                   {loan.status === 'dibatalkan' && (
                     <span className="bg-gray-100 text-gray-600 text-xs font-medium px-2.5 py-0.5 rounded-full">Dibatalkan</span>
                   )}
+                  {loan.status === 'tidak_diambil' && <span className="bg-gray-100 text-gray-700 text-xs font-medium px-2.5 py-0.5 rounded-full">Tidak Diambil</span>}
                   {loan.status === 'terlambat' && (
                     <span className="bg-red-50 text-red-700 text-xs font-medium px-2.5 py-0.5 rounded-full flex items-center gap-1">
                       <AlertTriangle aria-hidden="true" className="w-3 h-3" />
@@ -179,7 +182,7 @@ export default function PeminjamanSaya({ currentUser, onSelectPeminjaman, onNavi
                   <ChevronRight aria-hidden="true" className="w-4 h-4" />
                 </button>
                 <div className="flex flex-col sm:flex-row gap-2">
-                  {(loan.kategori_kegiatan === 'osis' || loan.kategori_kegiatan === 'ekskul') && (loan.status === 'menunggu_surat' || loan.status === 'menunggu_verifikasi' || loan.status === 'menunggu' || loan.status === 'disetujui') && (
+                  {(loan.status === 'menunggu_surat' || loan.status === 'menunggu_verifikasi' || loan.status === 'menunggu' || loan.status === 'disetujui') && (
                     <button
                       type="button"
                       onClick={() => onNavigate(`cetak_surat_${loan.id}`)}

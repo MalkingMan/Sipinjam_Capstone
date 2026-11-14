@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { getPengaturanSurat, savePengaturanSurat, PengaturanSurat } from '../data/db';
 import { Save, UploadCloud, Info, CheckCircle } from 'lucide-react';
+import AdminOrganisasiCard from './AdminOrganisasiCard';
+import AdminPenanggungJawabCard from './AdminPenanggungJawabCard';
 
 export default function AdminPengaturanSurat() {
   const [settings, setSettings] = useState<PengaturanSurat>(getPengaturanSurat());
@@ -180,6 +182,8 @@ export default function AdminPengaturanSurat() {
           </button>
         </div>
       </div>
+      <AdminOrganisasiCard />
+      <AdminPenanggungJawabCard />
     </div>
   );
 }

@@ -3,6 +3,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import mysql from 'mysql2/promise';
 import dotenv from 'dotenv';
+import { ensureOrganisasi } from './organisasi.js';
+import { ensurePenanggungJawab } from './penanggung-jawab.js';
 
 dotenv.config();
 
@@ -25,6 +27,8 @@ async function initDB() {
     
     console.log('Executing schema.sql...');
     await connection.query(schemaSql);
+    await ensureOrganisasi(connection);
+    await ensurePenanggungJawab(connection);
     
     console.log('Database and tables created successfully!');
   } catch (err) {
