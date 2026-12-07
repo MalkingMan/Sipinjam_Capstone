@@ -67,9 +67,9 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
       <main className="sip-auth-content">
           <section className="sip-panel sip-auth-card">
             <h1 className="sip-title mb-2">Masuk ke SiPinjam</h1>
-            <p className="sip-muted mb-5 text-sm">Gunakan NIS atau NIP dan kata sandi untuk masuk.</p>
+            <p className="sip-muted mb-4 text-sm">Masuk dengan NIS atau NIP sekolah.</p>
 
-            <form id="login-form" name="login" method="post" autoComplete="on" onSubmit={handleLogin} className="space-y-4">
+            <form id="login-form" name="login" method="post" autoComplete="on" onSubmit={handleLogin} className="space-y-3">
               {error && (
                 <div role="alert" className="p-3 bg-red-50 text-xs text-red-700 border border-red-200 rounded-lg flex items-start gap-2 animate-fade-in">
                   <Info className="w-4 h-4 shrink-0 mt-0.5" />
@@ -84,7 +84,7 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
               )}
 
               <div>
-                <label htmlFor="nis_nip_field" className="block text-xs font-medium text-gray-600 mb-1.5">
+                <label htmlFor="nis_nip_field" className="mb-1.5 block text-sm font-medium">
                   Nomor Induk (NIS / NIP)
                 </label>
                 <div className="relative">
@@ -110,18 +110,7 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
               </div>
 
               <div>
-                <div className="flex justify-between items-center mb-1.5">
-                  <label htmlFor="password_field" className="text-xs font-medium text-gray-600">
-                    Kata Sandi
-                  </label>
-                  <button
-                    type="button"
-                    onClick={handleForgotPassword}
-                    className="min-h-11 text-sm font-semibold text-brand-600 hover:underline"
-                  >
-                    Lupa kata sandi?
-                  </button>
-                </div>
+                <label htmlFor="password_field" className="mb-1.5 block text-sm font-medium">Kata Sandi</label>
                 <div className="relative">
                   <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-500">
                     <Key className="w-4 h-4" />
@@ -147,6 +136,11 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
+                <div className="flex justify-end">
+                  <button type="button" onClick={handleForgotPassword} className="min-h-11 rounded-sm text-sm font-semibold text-brand-600 hover:underline">
+                    Lupa kata sandi?
+                  </button>
+                </div>
               </div>
 
               <button
@@ -169,18 +163,18 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
               </button>
             </form>
 
-            <div className="mt-4 border-t border-gray-100 pt-3 text-center">
+            <div className="mt-3 border-t border-[var(--sip-border)] pt-1 text-center">
               <a href="/pengaturan-akun" className="sip-button-link underline underline-offset-4">Gunakan kode dari TU</a>
-              <p className="text-xs text-gray-600">Untuk mengaktifkan akun baru atau membuat password setelah reset.</p>
+              <p className="sip-muted text-xs">Untuk aktivasi akun atau reset kata sandi.</p>
             </div>
 
           </section>
 
           {/* Footer */}
-          <footer className="sip-muted mt-6 space-y-1 text-center text-xs">
+          <footer className="sip-muted mt-3 space-y-1 text-center text-xs">
             <p>SiPinjam · SMAN 1 Sentolo</p>
             <p>
-              Hubungi Sub-Seksi Sarpras Tata Usaha jika NIP/NIS Anda belum terdaftar.
+              NIS/NIP belum terdaftar? Hubungi TU.
             </p>
           </footer>
       </main>

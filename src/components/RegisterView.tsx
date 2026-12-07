@@ -52,37 +52,39 @@ export default function RegisterView({ onBack, onSuccess }: RegisterViewProps) {
     <div className="sip-auth-page">
       <header className="sip-auth-header"><div className="sip-masthead-inner"><SchoolIdentity /></div></header>
       <main className="sip-auth-content">
-      <section className="sip-panel sip-auth-card space-y-4">
-        <h1 className="sip-title">{useCode ? 'Buat kata sandi dengan kode TU' : 'Buat kata sandi guru / staf'}</h1>
+      <section className="sip-panel sip-auth-card space-y-3">
+        <h1 className="sip-title">{useCode ? 'Atur kata sandi' : 'Kata sandi guru atau staf'}</h1>
         {!completedUser && !message && <p className="text-sm text-gray-600">{useCode
-          ? 'Masukkan kode sekali pakai yang diberikan TU untuk mengaktifkan akun atau mengganti password. Minta kode baru ke TU jika kode kedaluwarsa.'
-          : 'Buat password untuk akun guru atau staf yang disiapkan sekolah. Setelah itu, bawa identitas Anda ke TU untuk pengaktifan akun.'}</p>}
+          ? 'Gunakan kode sekali pakai dari TU untuk aktivasi akun atau reset kata sandi. Jika kedaluwarsa, minta kode baru ke TU.'
+          : 'Buat kata sandi untuk akun yang disiapkan sekolah. Bawa identitas Anda ke TU untuk mengaktifkan akun.'}</p>}
         {message && <p role="status" className="rounded-lg bg-green-50 p-4 text-green-900">{message}</p>}
-        <form key={String(useCode)} className="space-y-4" onSubmit={submit} method="post" autoComplete="on">
+        <form key={String(useCode)} className="space-y-3" onSubmit={submit} method="post" autoComplete="on">
           {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-700">{error}</p>}
-          {!completedUser && !message && <fieldset disabled={busy} className="space-y-4">
+          {!completedUser && !message && <fieldset disabled={busy} className="space-y-3">
             <label className="block text-sm font-medium">Nomor induk
               <input required name="username" maxLength={50} autoComplete="username" autoCapitalize="none" spellCheck={false} className={input} />
             </label>
             {useCode && <label className="block text-sm font-medium">Kode dari TU
               <input required name="activation_code" maxLength={100} autoComplete="off" autoCapitalize="none" spellCheck={false} className={input} />
             </label>}
-            <label className="block text-sm font-medium">Password baru
+            <label className="block text-sm font-medium">Kata sandi baru
               <input required name="password" type="password" minLength={6} autoComplete="new-password" className={input} aria-describedby="password-help" />
             </label>
-            <p id="password-help" className="text-sm text-gray-600">Minimal 6 karakter. Pilih password pribadi.</p>
-            <label className="block text-sm font-medium">Konfirmasi password
+            <p id="password-help" className="sip-muted text-xs">Minimal 6 karakter.</p>
+            <label className="block text-sm font-medium">Konfirmasi kata sandi
               <input required name="confirmation" type="password" minLength={6} autoComplete="new-password" className={input} />
             </label>
           </fieldset>}
           {!message && <button disabled={busy} className="sip-button w-full">{busy ? 'Memproses…' : completedUser ? 'Lanjut ke dasbor' : 'Simpan kata sandi'}</button>}
-          <button type="button" disabled={busy} onClick={onBack} className="sip-button-secondary w-full">Kembali ke halaman masuk</button>
         </form>
-        {!completedUser && <button type="button" disabled={busy} className="sip-button-link underline underline-offset-4" onClick={() => {
+        <div className="flex flex-wrap items-center justify-between gap-x-2 border-t border-[var(--sip-border)] pt-1 text-sm">
+        <button type="button" disabled={busy} onClick={onBack} className="sip-button-link !px-0">Kembali ke login</button>
+        {!completedUser && <button type="button" disabled={busy} className="sip-button-link !px-0" onClick={() => {
           setUseCode(!useCode);
           setError('');
           setMessage('');
-        }}>{useCode ? 'Buat password akun guru / staf' : 'Gunakan kode dari TU'}</button>}
+        }}>{useCode ? 'Akun guru atau staf' : 'Gunakan kode dari TU'}</button>}
+        </div>
       </section>
       </main>
     </div>
