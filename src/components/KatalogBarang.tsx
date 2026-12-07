@@ -29,6 +29,19 @@ interface CalendarBookingInfo {
   jumlah: number;
 }
 
+function CatalogPhoto({ source, name }: { source: string; name: string }) {
+  const [failedSource, setFailedSource] = useState<string>();
+  return source && failedSource !== source ? (
+    <img src={source} alt={name} loading="lazy" decoding="async" referrerPolicy="no-referrer"
+      onError={() => setFailedSource(source)} className="h-full w-full object-cover" />
+  ) : (
+    <div className="flex h-full flex-col items-center justify-center gap-2 text-[var(--sip-muted)]">
+      <Package size={26} aria-hidden="true" />
+      <span className="text-xs">Foto belum tersedia</span>
+    </div>
+  );
+}
+
 export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, isAdminPreview = false, schedule, onScheduleChange, scheduleIssue, stockForSchedule }: KatalogBarangProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedKategori, setSelectedKategori] = useState('semua');
@@ -96,7 +109,7 @@ export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, is
     const qty = Math.min(max, qtySelection[barang.id] ?? 1);
     const chooseQty = (jumlah: number) => setQtySelection(previous => ({ ...previous, [barang.id]: jumlah }));
     return (
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center bg-[var(--sip-paper)] border border-[var(--sip-border)] rounded-[7px]">
           <button type="button" aria-label={`Kurangi jumlah ${barang.nama}`} onClick={() => chooseQty(qty - 1)}
             disabled={qty <= 1} className="w-11 h-11 grid place-items-center rounded-[6px] text-[var(--sip-navy)] hover:bg-[var(--sip-tint)] disabled:opacity-50">
@@ -119,12 +132,12 @@ export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, is
   const renderScheduleStock = (barang: Barang) => {
     const available = stockForSchedule(barang);
     if (barang.status !== 'aktif') {
-      return <p className="text-sm font-medium text-red-700">{barang.status === 'perawatan' ? 'Dalam perawatan' : barang.status === 'nonaktif' ? 'Nonaktif' : 'Stok kosong'}</p>;
+      return <p className="w-fit rounded bg-red-50 px-2 py-1 text-xs font-semibold text-red-800">{barang.status === 'perawatan' ? 'Dalam perawatan' : barang.status === 'nonaktif' ? 'Nonaktif' : 'Stok kosong'}</p>;
     }
 
     return (
-      <p className={`text-sm font-medium ${available === null ? 'sip-muted' : available > 0 ? 'text-green-800' : 'text-red-700'}`}>
-        {available === null ? 'Pilih jadwal untuk cek stok' : `${available} unit tersedia`}
+      <p className={`w-fit rounded px-2 py-1 text-xs font-semibold ${available === null ? 'sip-muted bg-brand-50' : available > 0 ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-900'}`}>
+        {available === null ? 'Pilih jadwal untuk cek stok' : available > 0 ? `${available} unit tersedia` : 'Stok habis untuk jadwal ini'}
       </p>
     );
   };
@@ -414,43 +427,38 @@ export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, is
             </div>
           </div>
 
-          <section aria-labelledby="catalog-items" className="sip-panel overflow-hidden">
-            <h2 id="catalog-items" className="px-4 pt-4 pb-2 text-lg font-semibold text-[var(--sip-navy)] sm:px-5 sm:pt-5">Daftar barang</h2>
+          <section aria-labelledby="catalog-items">
+            <h2 id="catalog-items" className="mb-3 text-lg font-semibold text-[var(--sip-navy)]">Daftar barang</h2>
             {filteredBarangList.length === 0 ? (
-              <div className="space-y-2 p-6 text-center">
+              <div className="sip-panel space-y-2 p-6 text-center">
                 <Search className="mx-auto h-6 w-6 text-[var(--sip-muted)]" aria-hidden="true" />
                 <p className="font-semibold">Tidak ada barang yang cocok</p>
                 <p className="sip-muted text-sm">Coba kata pencarian atau kategori lain.</p>
                 <button type="button" onClick={() => { setSearchQuery(''); setSelectedKategori('semua'); }} className="sip-button-secondary mt-2">Atur ulang filter</button>
               </div>
             ) : (
-              <ul className="divide-y divide-[var(--sip-border)] px-4 sm:px-5">
+              <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {filteredBarangList.map(barang => (
-                  <li key={barang.id} className="grid min-w-0 items-center gap-x-4 gap-y-2 py-3 md:grid-cols-[minmax(0,1fr)_minmax(8rem,0.6fr)_auto]">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedBarangId(barang.id)}
-                      className="group flex min-h-11 min-w-0 items-center gap-3 rounded-[7px] text-left"
-                      aria-label={`Lihat detail ${barang.nama}`}
-                    >
-                      <span className="grid size-11 shrink-0 place-items-center rounded-[7px] bg-[var(--sip-tint)] text-[var(--sip-blue)]">
-                        <Package className="h-5 w-5" aria-hidden="true" />
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block break-words font-semibold text-[var(--sip-navy)] group-hover:underline">{barang.nama}</span>
-                        <span className="sip-muted block break-words text-sm">
-                          {barang.kode} · {kategoriList.find(k => k.id === barang.kategori_id)?.nama || 'Lain-lain'}
-                        </span>
-                      </span>
-                    </button>
-                    <div className="space-y-0.5">
-                      {isAdminPreview && barang.status === 'aktif'
-                        ? <p className="text-sm font-medium text-green-800">Stok fisik {barang.stok_tersedia} / {barang.stok_total} unit</p>
-                        : renderScheduleStock(barang)}
+                  <li key={barang.id} className="sip-panel flex min-w-0 flex-col">
+                    <div className="relative aspect-video overflow-hidden rounded-t-[9px] bg-brand-50 sm:aspect-[4/3]">
+                      <CatalogPhoto source={barang.foto} name={barang.nama} />
+                      <span className="absolute top-2.5 left-2.5 max-w-[calc(100%-1.25rem)] break-words rounded bg-brand-700 px-2 py-1 text-xs font-semibold text-white">{barang.kode}</span>
                     </div>
-                    {isAdminPreview ? (
-                      <button type="button" className="sip-button-secondary justify-self-start md:justify-self-end" onClick={() => setSelectedBarangId(barang.id)}>Info &amp; jadwal</button>
-                    ) : renderQuantityControls(barang)}
+                    <div className="flex flex-1 flex-col gap-1.5 p-3.5">
+                      <p className="text-xs font-semibold text-brand-600">{kategoriList.find(k => k.id === barang.kategori_id)?.nama || 'Lain-lain'}</p>
+                      <h3 className="break-words font-semibold leading-snug">{barang.nama}</h3>
+                      {barang.deskripsi && <p className="sip-muted line-clamp-2 break-words text-sm">{barang.deskripsi}</p>}
+                      <div className="mt-auto space-y-1 pt-2">
+                        {isAdminPreview && barang.status === 'aktif'
+                          ? <p className="text-sm font-medium text-green-800">Stok fisik {barang.stok_tersedia} / {barang.stok_total} unit</p>
+                          : renderScheduleStock(barang)}
+                        {!isAdminPreview && <p className="sip-muted text-xs">Total inventaris {barang.stok_total} unit</p>}
+                      </div>
+                    </div>
+                    <div className="border-t border-[var(--sip-border)] px-3.5 pt-1 pb-3">
+                      <button type="button" className="sip-button-link !px-0" aria-label={`Info & jadwal ${barang.nama}`} onClick={() => setSelectedBarangId(barang.id)}>Info &amp; Jadwal <span aria-hidden="true">→</span></button>
+                      {!isAdminPreview && renderQuantityControls(barang)}
+                    </div>
                   </li>
                 ))}
               </ul>

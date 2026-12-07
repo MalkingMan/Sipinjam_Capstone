@@ -33,7 +33,10 @@ export default function AdminOrganisasiCard() {
     finally { lock.current = false; setBusy(false); }
   }
   return <section className="sip-panel space-y-4 p-4 sm:p-5" aria-labelledby="organisasi-settings-title">
-    <div><h3 id="organisasi-settings-title" className="font-semibold text-gray-900">Pengaturan Kode & Organisasi Peminjam</h3><p className="mt-1 text-sm text-gray-600">Atur kode, nama, dan kategori peminjam. Semua kategori wajib menggunakan surat pengajuan.</p></div>
+    <header>
+      <h3 id="organisasi-settings-title" className="text-xl font-semibold">Kode dan organisasi peminjam</h3>
+      <p className="sip-muted mt-1 text-sm">Atur kode, nama, dan kategori peminjam. Semua kategori wajib menggunakan surat pengajuan.</p>
+    </header>
     {message && <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{message}</p>}
     {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
     <form onSubmit={submit} className="space-y-3">

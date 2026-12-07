@@ -318,7 +318,8 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
           <table className="w-full min-w-[640px] border-collapse text-left text-sm">
             <thead className="bg-[#F0F3F8] text-xs text-[#526179]">
               <tr>
-                <th scope="col" className="rounded-l-md px-3 py-2.5">Nama barang</th>
+                <th scope="col" className="w-12 rounded-l-md px-3 py-2.5 text-center">No.</th>
+                <th scope="col" className="px-3 py-2.5">Nama barang</th>
                 <th scope="col" className="px-3 py-2.5">Kode</th>
                 <th scope="col" className="px-3 py-2.5">Stok tersedia / total</th>
                 <th scope="col" className="px-3 py-2.5">Status</th>
@@ -328,13 +329,14 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
             <tbody className="divide-y divide-[#D9DFE7]">
               {filteredList.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="p-8 text-center">
+                  <td colSpan={6} className="p-8 text-center">
                     <p className="font-semibold">Data inventaris tidak ditemukan</p>
                     <p className="sip-muted mt-1">Ubah kata pencarian atau pilih kategori lain.</p>
                   </td>
                 </tr>
-              ) : filteredList.map(item => (
+              ) : filteredList.map((item, index) => (
                 <tr key={item.id}>
+                  <td className="sip-muted px-3 py-3 text-center tabular-nums">{index + 1}</td>
                   <th scope="row" className="px-3 py-3 text-left font-normal">
                     <div className="flex items-center gap-3">
                       <img loading="lazy" src={item.foto} alt="" className="size-10 shrink-0 rounded-md border border-[#D9DFE7] bg-[#F0F3F8] object-cover"

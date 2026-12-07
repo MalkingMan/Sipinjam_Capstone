@@ -30,7 +30,10 @@ export default function AdminPenanggungJawabCard() {
     finally { lock.current = false; setBusy(false); }
   }
   return <section aria-labelledby="pj-card-title" className="sip-panel space-y-4 p-4 sm:p-5">
-    <div><h3 id="pj-card-title" className="font-semibold text-gray-900">Daftar Guru & Pelatih Ekstrakurikuler</h3><p className="mt-1 text-sm text-gray-600">NIP opsional untuk guru non-ASN; jika diisi harus 18 digit. Pelatih ekstrakurikuler cukup dengan nama, tanpa NIP.</p></div>
+    <header>
+      <h3 id="pj-card-title" className="text-xl font-semibold">Guru dan pelatih ekstrakurikuler</h3>
+      <p className="sip-muted mt-1 text-sm">NIP opsional untuk guru non-ASN. Jika diisi, gunakan 18 digit. Pelatih cukup mengisi nama.</p>
+    </header>
     {message && <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{message}</p>}
     {error && !target && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
     <form onSubmit={save} noValidate className="space-y-3"><fieldset disabled={busy} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -38,7 +41,7 @@ export default function AdminPenanggungJawabCard() {
       <label className="text-sm font-medium">{jenis === 'guru' ? 'Nama guru' : 'Nama pelatih'}<input value={nama} maxLength={100} onChange={e => setNama(e.target.value)} required className={inputClass} /></label>
       {jenis === 'guru' && <label className="text-sm font-medium">NIP guru (opsional)<input value={nip} maxLength={18} inputMode="numeric" onChange={e => { if (/^\d*$/.test(e.target.value)) setNip(e.target.value); }} className={inputClass} /></label>}
       <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={aktif} onChange={e => setAktif(e.target.checked)} />Aktif pada formulir peminjaman</label>
-    </fieldset><div className="flex gap-2"><button disabled={busy} type="submit" className="sip-button">{busy ? 'Menyimpan…' : editing ? 'Simpan Perubahan' : 'Tambah Data'}</button>{editing && <button type="button" disabled={busy} onClick={reset} className="sip-button-secondary">Batal Edit</button>}</div></form>
+    </fieldset><div className="flex flex-wrap gap-2"><button disabled={busy} type="submit" className="sip-button">{busy ? 'Menyimpan…' : editing ? 'Simpan perubahan' : 'Tambah data'}</button>{editing && <button type="button" disabled={busy} onClick={reset} className="sip-button-secondary">Batal edit</button>}</div></form>
     {(['guru','pelatih'] as const).map(kind => <div key={kind} className="space-y-2"><h4 className="font-semibold text-sm text-gray-800">{kind === 'guru' ? 'Daftar Guru' : 'Daftar Pelatih Ekstrakurikuler'}</h4><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="bg-[#F0F3F8] text-xs text-[#526179]"><th className="p-2">Nama</th>{kind === 'guru' && <th className="p-2">NIP</th>}<th className="p-2">Status</th><th className="p-2">Tindakan</th></tr></thead><tbody>
       {!all.some(p => p.jenis === kind) && <tr><td colSpan={kind === 'guru' ? 4 : 3} className="p-5 text-center text-gray-600">Belum ada {kind === 'guru' ? 'guru' : 'pelatih'} terdaftar.</td></tr>}
       {all.filter(p => p.jenis === kind).sort((a,b) => a.nama.localeCompare(b.nama)).map(person => <tr key={person.id} className="border-b border-gray-100"><td className="p-2">{person.nama}</td>{kind === 'guru' && <td className="p-2">{person.nip}</td>}<td className="p-2">{person.aktif ? 'Aktif' : 'Nonaktif'}</td><td className="p-2"><div className="flex gap-2"><button type="button" disabled={busy} onClick={() => edit(person)} aria-label={`Edit ${person.nama}`} className="sip-button-secondary">Edit</button><button type="button" disabled={busy} onClick={() => { setTarget(person); setError(''); }} aria-label={`Hapus ${person.nama}`} className="sip-button-secondary !border-red-200 !text-red-700">Hapus</button></div></td></tr>)}
