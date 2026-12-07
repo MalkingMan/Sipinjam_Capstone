@@ -4,9 +4,10 @@
  */
 
 import React, { useState } from 'react';
-import { ShieldCheck, Eye, EyeOff, User, Key, Info, ArrowRight } from 'lucide-react';
+import { Eye, EyeOff, User, Key, Info, ArrowRight } from 'lucide-react';
 import { User as UserType } from '../types';
 import { apiLogin, apiRequestPasswordReset } from '../data/api';
+import SchoolIdentity from './SchoolIdentity';
 
 interface LoginViewProps {
   onLoginSuccess: (user: UserType) => void | Promise<void>;
@@ -61,27 +62,12 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
   };
 
   return (
-    <div id="login_screen" className="min-h-screen bg-slate-50 flex flex-col font-sans relative overflow-hidden">
-      {/* Soft decorative gradient blobs */}
-      <div className="absolute -top-24 -right-24 w-96 h-96 bg-slate-200/40 rounded-full blur-3xl pointer-events-none"></div>
-      <div className="absolute -bottom-32 -left-24 w-96 h-96 bg-slate-100 rounded-full blur-3xl pointer-events-none"></div>
-
-      <div className="flex-1 flex items-center justify-center p-4 relative">
-        <div className="w-full max-w-md">
-          {/* Brand header */}
-          <div className="flex flex-col items-center text-center mb-6">
-            <div className="w-14 h-14 bg-slate-700 text-white flex items-center justify-center rounded-2xl shadow-lg shadow-slate-700/20 mb-4">
-              <ShieldCheck className="w-8 h-8" />
-            </div>
-            <h1 className="text-2xl font-bold text-gray-900 tracking-tight">SIPINJAM</h1>
-            <p className="text-sm font-medium text-gray-500 mt-1">SMA Negeri 1 Sentolo</p>
-            <p className="text-xs text-gray-500 mt-0.5">Sistem Peminjaman Barang Inventaris</p>
-          </div>
-
-          {/* Card */}
-          <div className="bg-white rounded-2xl border border-gray-200 shadow-card p-6 md:p-7">
-            <h2 className="text-base font-semibold text-gray-900 mb-1">Masuk ke akun Anda</h2>
-            <p className="text-xs text-gray-500 mb-5">Gunakan nomor induk sekolah dan kata sandi Anda.</p>
+    <div id="login_screen" className="sip-auth-page">
+      <header className="sip-auth-header"><div className="sip-masthead-inner"><SchoolIdentity /></div></header>
+      <main className="sip-auth-content">
+          <section className="sip-panel sip-auth-card">
+            <h1 className="sip-title mb-2">Masuk ke SiPinjam</h1>
+            <p className="sip-muted mb-5 text-sm">Gunakan NIS atau NIP dan kata sandi untuk masuk.</p>
 
             <form id="login-form" name="login" method="post" autoComplete="on" onSubmit={handleLogin} className="space-y-4">
               {error && (
@@ -116,7 +102,7 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
                     value={nisNip}
                     autoComplete="username"
                     onChange={(e) => setNisNip(e.target.value)}
-                    className="w-full h-11 pl-9 pr-3 bg-gray-50 border border-gray-300 rounded-xl text-sm text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-slate-500/30 focus:border-slate-500 focus:bg-white transition-all"
+                    className="w-full min-h-11 rounded-[7px] border border-[var(--sip-border)] bg-white pr-3 pl-9 text-base placeholder:text-[var(--sip-muted)]"
                     readOnly={isLoading}
                     required
                   />
@@ -131,9 +117,9 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
                   <button
                     type="button"
                     onClick={handleForgotPassword}
-                    className="text-xs font-medium text-slate-700 hover:text-slate-900 hover:underline focus:outline-none"
+                    className="min-h-11 text-sm font-semibold text-brand-600 hover:underline"
                   >
-                    Lupa password?
+                    Lupa kata sandi?
                   </button>
                 </div>
                 <div className="relative">
@@ -148,7 +134,7 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
                     value={password}
                     autoComplete="current-password"
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full h-11 pl-9 pr-10 bg-gray-50 border border-gray-300 rounded-xl text-sm text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-slate-500/30 focus:border-slate-500 focus:bg-white transition-all"
+                    className="w-full min-h-11 rounded-[7px] border border-[var(--sip-border)] bg-white pr-11 pl-9 text-base placeholder:text-[var(--sip-muted)]"
                     readOnly={isLoading}
                     required
                   />
@@ -156,7 +142,7 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
                     aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
-                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-500 hover:text-gray-600 focus:outline-none"
+                    className="sip-muted absolute inset-y-0 right-0 flex min-w-11 items-center justify-center rounded-[7px]"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -167,7 +153,7 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
                 id="submit_login_btn"
                 type="submit"
                 disabled={isLoading}
-                className="w-full h-11 bg-slate-700 hover:bg-slate-800 text-white rounded-xl text-sm font-semibold active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-sm shadow-slate-700/20"
+                className="sip-button w-full"
               >
                 {isLoading ? (
                   <>
@@ -184,21 +170,20 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
             </form>
 
             <div className="mt-4 border-t border-gray-100 pt-3 text-center">
-              <a href="/pengaturan-akun" className="inline-flex min-h-11 items-center rounded px-2 text-sm font-medium text-slate-700 underline underline-offset-4 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-slate-600">Gunakan kode dari TU</a>
+              <a href="/pengaturan-akun" className="sip-button-link underline underline-offset-4">Gunakan kode dari TU</a>
               <p className="text-xs text-gray-600">Untuk mengaktifkan akun baru atau membuat password setelah reset.</p>
             </div>
 
-          </div>
+          </section>
 
           {/* Footer */}
-          <div className="text-center mt-6">
-            <p className="text-xs text-gray-500">© 2026 SIPINJAM · SMAN 1 Sentolo, Kulon Progo, DIY</p>
-            <p className="text-[10px] text-gray-500 mt-1">
+          <footer className="sip-muted mt-6 space-y-1 text-center text-xs">
+            <p>SiPinjam · SMAN 1 Sentolo</p>
+            <p>
               Hubungi Sub-Seksi Sarpras Tata Usaha jika NIP/NIS Anda belum terdaftar.
             </p>
-          </div>
-        </div>
-      </div>
+          </footer>
+      </main>
     </div>
   );
 }

@@ -6,7 +6,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { User, Barang, Kategori, BarangStatus } from '../types';
 import { getBarang, getKategori, getPeminjaman, saveItem, deleteItem, createKategori, hydrateFromBackend } from '../data/db';
-import { Plus, Edit, Trash2, Search, X, Database, ChevronDown, Check } from 'lucide-react';
+import { Plus, Edit, Trash2, Search, X, ChevronDown, Check } from 'lucide-react';
 import { getMaxReservedQuantity } from '../dateAvailability';
 import ConfirmDialog from './ConfirmDialog';
 import { apiRequest } from '../data/api';
@@ -58,6 +58,12 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
   const [isKatDropdownOpen, setIsKatDropdownOpen] = useState(false);
   const [showAddKat, setShowAddKat] = useState(false);
   const [newKatNama, setNewKatNama] = useState('');
+  const [showCategoryForm, setShowCategoryForm] = useState(false);
+  const [categoryDraft, setCategoryDraft] = useState('');
+  const [categoryBusy, setCategoryBusy] = useState(false);
+  const categoryLock = useRef(false);
+  const categoryField = useRef<HTMLInputElement>(null);
+  const categoryToggle = useRef<HTMLButtonElement>(null);
   const katDropRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -90,19 +96,32 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
     reader.readAsDataURL(file);
   };
 
-  const handleAddKategori = async () => {
-    const nama = newKatNama.trim();
-    if (!nama) return;
-    const newKat: Kategori = { id: `KAT-${Date.now()}`, nama, ikon: 'Package' };
+  async function saveCategory(name: string, onCreated: (category: Kategori) => void) {
+    const nama = name.trim();
+    if (!nama || categoryLock.current) return;
+    categoryLock.current = true;
+    setCategoryBusy(true);
+    setNotice(null);
     try {
-    const result = await createKategori(newKat);
-    setKategoriId(result.kategori.id);
-    setShowAddKat(false);
-    setNewKatNama('');
-    setIsKatDropdownOpen(false);
-    onRefresh();
-    } catch (error) { setNotice(error instanceof Error ? error.message : 'Kategori belum tersimpan.'); }
-  };
+      const result = await createKategori({ id: `KAT-${Date.now()}`, nama, ikon: 'Package' });
+      onCreated(result.kategori);
+      onRefresh();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Kategori belum tersimpan.');
+    } finally {
+      categoryLock.current = false;
+      setCategoryBusy(false);
+    }
+  }
+
+  function handleAddKategori() {
+    return saveCategory(newKatNama, category => {
+      setKategoriId(category.id);
+      setShowAddKat(false);
+      setNewKatNama('');
+      setIsKatDropdownOpen(false);
+    });
+  }
 
   const barangList = getBarang();
   const kategoriList = getKategori();
@@ -230,7 +249,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
   };
 
   return (
-    <div id="admin_inventaris_view" className="p-4 md:p-6 max-w-7xl mx-auto space-y-6 font-sans">
+    <div id="admin_inventaris_view" className="sip-page space-y-5">
 
       {notice && (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
@@ -239,162 +258,127 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
         </div>
       )}
 
-      {/* Title & Actions */}
-      <div className="flex justify-between items-center flex-wrap gap-4 pb-4 border-b border-gray-200">
-        <div>
-          <h2 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
-            <Database className="w-5 h-5 text-gray-500" />
-            Inventaris & Sarana SMAN 1 Sentolo
-          </h2>
-          <span className="text-xs text-gray-500 block mt-0.5 uppercase tracking-wide">Pencatatan SKU, Lokasi Simpan, serta Volume</span>
-        </div>
-        <button
-          onClick={openAddModal}
-          className="bg-[#334155] hover:bg-[#1E293B] text-white font-medium text-sm px-4 py-2 rounded-lg transition flex items-center gap-1.5 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Tambah Barang Baru
-        </button>
-      </div>
+      <header>
+        <h1 className="sip-title">Kelola inventaris</h1>
+        <p className="sip-muted mt-1">Kelola barang, stok, kategori, dan status ketersediaan.</p>
+      </header>
 
-      {/* Filters */}
-      <div className="flex flex-col sm:flex-row gap-3 items-center justify-between bg-white border border-gray-200 p-4 rounded-2xl shadow-soft">
-        <div className="flex gap-2 w-full sm:w-auto flex-wrap">
-          <button
-            onClick={() => setSelectedKategori('semua')}
-            className={`px-3.5 py-1.5 border rounded-full text-xs font-medium transition shrink-0 cursor-pointer ${
-              selectedKategori === 'semua' ? 'bg-[#334155] text-white border-[#334155]' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
-            }`}
-          >
-            Semua
-          </button>
-          {kategoriList.map(kat => (
-            <button
-              key={kat.id}
-              onClick={() => setSelectedKategori(kat.id)}
-              className={`px-3.5 py-1.5 border rounded-full text-xs font-medium transition shrink-0 cursor-pointer ${
-                selectedKategori === kat.id ? 'bg-[#334155] text-white border-[#334155]' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
-              }`}
-            >
-              {kat.nama}
-            </button>
-          ))}
-        </div>
-        <div className="relative w-full sm:w-72">
-          <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-500">
-            <Search className="w-4 h-4" />
+      <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]">
+        <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
+          Cari inventaris
+          <span className="relative">
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#526179]" />
+            <input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Cari barang atau kode"
+              className="min-h-11 w-full rounded-lg border border-[#D9DFE7] bg-white py-2 pl-9 pr-3 font-normal" />
           </span>
-          <input
-            type="text"
-            placeholder="Cari kode/nama..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full text-sm pl-9 pr-3 py-2 text-gray-800 placeholder-gray-500 rounded-lg border border-gray-300 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
-          />
+        </label>
+        <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
+          Kategori
+          <select value={selectedKategori} onChange={event => setSelectedKategori(event.target.value)}
+            className="min-h-11 w-full rounded-lg border border-[#D9DFE7] bg-white px-3 py-2 font-normal">
+            <option value="semua">Semua kategori</option>
+            {kategoriList.map(category => <option key={category.id} value={category.id}>{category.nama}</option>)}
+          </select>
+        </label>
+        <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-1">
+          <button type="button" onClick={openAddModal} className="sip-button">
+            <Plus aria-hidden="true" className="size-4 shrink-0" /> Tambah barang
+          </button>
+          <button type="button" ref={categoryToggle} aria-expanded={showCategoryForm} aria-controls="inventory-category-form"
+            onClick={() => {
+              setShowCategoryForm(!showCategoryForm);
+              if (!showCategoryForm) requestAnimationFrame(() => categoryField.current?.focus());
+            }} className="sip-button-secondary">
+            <Plus aria-hidden="true" className="size-4 shrink-0" /> Tambah kategori
+          </button>
         </div>
       </div>
 
-      {/* Table */}
-      <div className="bg-white border border-gray-200 rounded-2xl shadow-soft overflow-x-auto">
-        <table className="w-full text-left border-collapse text-sm">
-          <thead className="bg-gray-50 border-b border-gray-200 text-gray-500 text-xs font-medium uppercase tracking-wide">
-            <tr>
-              <th scope="col" className="p-3.5 pl-4">No.</th>
-              <th scope="col" className="p-3.5">Foto</th>
-              <th className="p-3.5">Kode SKU</th>
-              <th className="p-3.5">Nama Inventaris</th>
-              <th className="p-3.5 text-center">Stok fisik tersedia / total</th>
-              <th className="p-3.5">Lokasi Simpan</th>
-              <th className="p-3.5">Status</th>
-              <th className="p-3.5 text-right pr-4">Kontrol</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
-            {filteredList.length === 0 ? (
+      {showCategoryForm && (
+        <form id="inventory-category-form" className="sip-panel flex flex-wrap items-end gap-3 p-4" onSubmit={event => {
+          event.preventDefault();
+          void saveCategory(categoryDraft, () => {
+            setCategoryDraft('');
+            setShowCategoryForm(false);
+            categoryToggle.current?.focus();
+          });
+        }}>
+          <label className="grid min-w-0 flex-1 basis-48 gap-1.5 text-sm font-semibold">
+            Nama kategori
+            <input ref={categoryField} value={categoryDraft} onChange={event => setCategoryDraft(event.target.value)}
+              required disabled={categoryBusy} className="min-h-11 w-full rounded-lg border border-[#D9DFE7] bg-white px-3 font-normal" />
+          </label>
+          <button type="submit" disabled={categoryBusy || !categoryDraft.trim()} className="sip-button">{categoryBusy ? 'Menyimpan...' : 'Simpan kategori'}</button>
+        </form>
+      )}
+
+      <section className="sip-panel min-w-0 p-3.5 sm:p-5" aria-labelledby="inventory-list-title">
+        <h2 id="inventory-list-title" className="mb-3 px-1 text-xl font-semibold sm:text-2xl">Inventaris sekolah</h2>
+        <div className="overflow-x-auto" role="region" aria-label="Tabel inventaris sekolah" tabIndex={0}>
+          <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+            <thead className="bg-[#F0F3F8] text-xs text-[#526179]">
               <tr>
-                <td colSpan={8} className="p-10 text-center">
-                  <p className="text-sm font-semibold text-gray-800">Data inventaris tidak ditemukan</p>
-                  <p className="mt-1 text-xs text-gray-500">Ubah kata pencarian atau pilih kategori lain.</p>
-                </td>
+                <th scope="col" className="rounded-l-md px-3 py-2.5">Nama barang</th>
+                <th scope="col" className="px-3 py-2.5">Kode</th>
+                <th scope="col" className="px-3 py-2.5">Stok tersedia / total</th>
+                <th scope="col" className="px-3 py-2.5">Status</th>
+                <th scope="col" className="rounded-r-md px-3 py-2.5">Tindakan</th>
               </tr>
-            ) : filteredList.map((item, index) => {
-              const available = item.stok_tersedia;
-              const total = item.stok_total;
-              return (
-                <tr key={item.id} className="hover:bg-gray-50 transition">
-                  <td className="p-3 pl-4 tabular-nums text-gray-600">{index + 1}</td>
-                  <td className="p-3">
-                    <div className="w-12 h-9 rounded-lg overflow-hidden border border-gray-200 bg-gray-100">
-                      <img
-                        loading="lazy"
-                        src={item.foto}
-                        alt=""
-                        className="w-full h-full object-cover"
-                        onError={(e) => { e.currentTarget.src = 'https://placehold.co/150x150/f9fafb/6b7280?text=Tidak+Ada+Gambar'; }}
-                      />
-                    </div>
-                  </td>
-                  <td className="p-3 text-slate-700">
-                    <span className="block whitespace-nowrap text-xs font-medium uppercase">{item.kode}</span>
-                    <button type="button" aria-label={`Lihat kode unit ${item.nama}`}
-                      onClick={() => { setUnitResult(null); setUnitItem(item); }}
-                      className="min-h-11 whitespace-nowrap text-xs font-medium text-blue-800 hover:underline">
-                      Lihat kode unit
-                    </button>
-                  </td>
-                  <td className="p-3">
-                    <span className="font-medium text-gray-900 block text-sm leading-tight">{item.nama}</span>
-                    <span className="text-xs text-gray-500 mt-0.5 block">
-                      {kategoriList.find(c => c.id === item.kategori_id)?.nama || 'Lain-lain'}
-                    </span>
-                  </td>
-                  <td className="p-3 text-center">
-                    <span className={`font-bold text-sm ${available === 0 ? 'text-[#B91C1C]' : 'text-[#16A34A]'}`}>
-                      {available} / {total}
-                    </span>
-                    <span className="text-[10px] text-gray-500 block font-medium uppercase tracking-wide mt-0.5">Unit</span>
-                  </td>
-                  <td className="p-3 text-gray-600 text-sm max-w-[120px] truncate" title={item.lokasi}>
-                    {item.lokasi}
-                  </td>
-                  <td className="p-3">
-                    {item.status === 'aktif' && (
-                      <span className="bg-green-50 text-green-700 text-xs font-medium px-2.5 py-0.5 rounded-full">Aktif</span>
-                    )}
-                    {item.status === 'perawatan' && (
-                      <span className="bg-amber-50 text-amber-700 text-xs font-medium px-2.5 py-0.5 rounded-full">Servis</span>
-                    )}
-                    {item.status === 'nonaktif' && (
-                      <span className="bg-gray-100 text-gray-500 text-xs font-medium px-2.5 py-0.5 rounded-full">Nonaktif</span>
-                    )}
-                  </td>
-                  <td className="p-3 text-right pr-4 space-x-1.5">
-                    <button
-                      onClick={() => openEditModal(item)}
-                      className="p-1.5 border border-gray-200 rounded-md hover:bg-gray-50 text-gray-500 hover:text-[#334155] transition cursor-pointer inline-flex items-center"
-                      title="Edit"
-                    >
-                      <Edit className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={() => handleDelete(item.id)}
-                      className="p-1.5 border border-gray-200 rounded-md hover:bg-red-50 text-gray-500 hover:text-[#B91C1C] transition cursor-pointer inline-flex items-center"
-                      title="Hapus"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+            </thead>
+            <tbody className="divide-y divide-[#D9DFE7]">
+              {filteredList.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="p-8 text-center">
+                    <p className="font-semibold">Data inventaris tidak ditemukan</p>
+                    <p className="sip-muted mt-1">Ubah kata pencarian atau pilih kategori lain.</p>
                   </td>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+              ) : filteredList.map(item => (
+                <tr key={item.id}>
+                  <th scope="row" className="px-3 py-3 text-left font-normal">
+                    <div className="flex items-center gap-3">
+                      <img loading="lazy" src={item.foto} alt="" className="size-10 shrink-0 rounded-md border border-[#D9DFE7] bg-[#F0F3F8] object-cover"
+                        onError={event => { event.currentTarget.src = 'https://placehold.co/150x150/f9fafb/6b7280?text=Tidak+Ada+Gambar'; }} />
+                      <div className="min-w-0">
+                        <p className="break-words font-semibold">{item.nama}</p>
+                        <p className="sip-muted break-words text-xs">{kategoriList.find(category => category.id === item.kategori_id)?.nama || 'Lain-lain'} · {item.lokasi}</p>
+                      </div>
+                    </div>
+                  </th>
+                  <td className="px-3 py-2">
+                    <span className="block font-medium">{item.kode}</span>
+                    <button type="button" aria-label={`Lihat kode unit ${item.nama}`} className="sip-button-link !px-0"
+                      onClick={() => { setUnitResult(null); setUnitItem(item); }}>Lihat kode unit</button>
+                  </td>
+                  <td className="px-3 py-3 font-semibold tabular-nums">
+                    <span className={item.stok_tersedia === 0 ? 'text-red-700' : ''}>{item.stok_tersedia} / {item.stok_total}</span>
+                  </td>
+                  <td className="px-3 py-3">
+                    {item.status === 'aktif' && <span className="rounded-full bg-green-50 px-2.5 py-1 text-xs font-medium text-green-800">Aktif</span>}
+                    {item.status === 'perawatan' && <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900">Perawatan</span>}
+                    {item.status === 'nonaktif' && <span className="rounded-full bg-[#F0F3F8] px-2.5 py-1 text-xs font-medium text-[#526179]">Nonaktif</span>}
+                  </td>
+                  <td className="px-3 py-2">
+                    <div className="flex flex-wrap items-center gap-1">
+                      <button type="button" aria-label={`Edit ${item.nama}`} onClick={() => openEditModal(item)} className="sip-button-link !px-2">
+                        <Edit aria-hidden="true" className="size-4" /> Edit
+                      </button>
+                      <button type="button" aria-label={`Hapus ${item.nama}`} onClick={() => handleDelete(item.id)} className="sip-button-link !px-2 !text-red-700">
+                        <Trash2 aria-hidden="true" className="size-4" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       {unitItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 p-4">
           <div ref={unitDialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="unit-codes-title"
-            className="w-full max-w-md rounded-xl bg-white p-5 shadow-lg">
+            className="sip-panel max-h-[90dvh] w-full max-w-md overflow-y-auto p-5 shadow-lg">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h3 id="unit-codes-title" className="font-semibold text-slate-900">Kode unit {unitItem.nama}</h3>
@@ -420,14 +404,14 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
       {/* Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-gray-900/50 flex items-center justify-center p-4 z-50">
-          <div ref={inventoryDialogRef} role="dialog" aria-modal="true" aria-labelledby="inventory-dialog-title" tabIndex={-1} className="bg-white rounded-2xl border border-gray-200 w-full max-w-2xl overflow-hidden flex flex-col shadow-lg animate-scale-up">
+          <div ref={inventoryDialogRef} role="dialog" aria-modal="true" aria-labelledby="inventory-dialog-title" tabIndex={-1} className="sip-panel flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden shadow-lg">
 
             {/* Modal Header */}
             <div className="px-5 py-4 border-b border-gray-100 flex justify-between items-center bg-white">
               <span id="inventory-dialog-title" className="font-semibold text-sm text-gray-900">
                 {editingBarang ? 'Edit Detail Inventaris' : 'Tambah Barang Inventaris Baru'}
               </span>
-              <button type="button" aria-label="Tutup dialog inventaris" onClick={closeInventoryDialog} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-gray-700 transition cursor-pointer">
+              <button type="button" aria-label="Tutup dialog inventaris" onClick={closeInventoryDialog} className="sip-button-secondary !px-3">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -445,7 +429,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                     type="text"
                     value={kode}
                     onChange={(e) => setKode(e.target.value)}
-                    className="w-full py-2 px-3 border border-gray-300 rounded-md text-sm text-gray-900 bg-gray-50 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+                    className="min-h-11 w-full rounded-lg border border-[#D9DFE7] px-3 py-2 text-sm text-gray-900 bg-gray-50 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
                     placeholder="Contoh: PRJ-E01"
                   />
                 </div>
@@ -456,7 +440,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                     <button
                       type="button"
                       onClick={() => { setIsKatDropdownOpen((v: boolean) => !v); setShowAddKat(false); setNewKatNama(''); }}
-                      className="w-full py-2 px-3 border border-gray-300 rounded-md text-sm text-gray-900 bg-gray-50 focus:outline-none focus:ring-1 focus:ring-blue-500 text-left flex justify-between items-center gap-1 cursor-pointer"
+                      className="min-h-11 w-full rounded-lg border border-[#D9DFE7] px-3 py-2 text-sm text-gray-900 bg-gray-50 focus:outline-none focus:ring-1 focus:ring-blue-500 text-left flex justify-between items-center gap-1 cursor-pointer"
                     >
                       <span className="truncate">{kategoriList.find(c => c.id === kategoriId)?.nama || 'Pilih...'}</span>
                       <ChevronDown className={`w-4 h-4 text-gray-500 shrink-0 transition-transform ${isKatDropdownOpen ? 'rotate-180' : ''}`} />
@@ -535,7 +519,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                   value={nama}
                   required
                   onChange={(e) => setNama(e.target.value)}
-                  className="w-full py-2 px-3 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+                  className="min-h-11 w-full rounded-lg border border-[#D9DFE7] px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
                   placeholder="Contoh: Kamera Canon DSLR 3000D"
                 />
               </div>
@@ -551,7 +535,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                     value={stokTotal}
                     required
                     onChange={(e) => { const value = e.target.value; if (/^\d*$/.test(value)) setStokTotal(value === '' ? '' : Number(value)); }}
-                    className="w-full py-2 px-3 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    className="min-h-11 w-full rounded-lg border border-[#D9DFE7] px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
                   />
                 </div>
                 <div>
@@ -560,7 +544,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                     id="stat_field"
                     value={status}
                     onChange={(e) => setStatus(e.target.value as BarangStatus)}
-                    className="w-full py-2 px-3 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    className="min-h-11 w-full rounded-lg border border-[#D9DFE7] px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
                   >
                     <option value="aktif">Aktif (Dapat Dipinjam)</option>
                     <option value="perawatan">Servis / Dalam Perbaikan</option>
@@ -577,7 +561,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                   required
                   value={lokasi}
                   onChange={(e) => setLokasi(e.target.value)}
-                  className="w-full py-2 px-3 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="min-h-11 w-full rounded-lg border border-[#D9DFE7] px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
                   placeholder="Contoh: Loker Inventaris TU"
                 />
               </div>
@@ -663,7 +647,7 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                   required
                   value={deskripsi}
                   onChange={(e) => setDeskripsi(e.target.value)}
-                  className="w-full py-2 px-3 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 resize-none"
+                  className="min-h-11 w-full rounded-lg border border-[#D9DFE7] px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 resize-none"
                   placeholder="Deskripsikan fitur alat..."
                 />
               </div>
@@ -672,14 +656,14 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="py-2 px-4 bg-white text-gray-700 hover:bg-gray-50 border border-gray-200 rounded-lg text-sm font-medium cursor-pointer"
+                  className="sip-button-secondary"
                 >
                   Batalkan
                 </button>
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="py-2 px-5 bg-[#334155] hover:bg-[#1E293B] text-white rounded-lg text-sm font-medium transition cursor-pointer"
+                  className="sip-button"
                 >
                   Simpan SKU
                 </button>

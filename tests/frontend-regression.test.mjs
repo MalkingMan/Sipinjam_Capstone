@@ -51,6 +51,24 @@ test('navigation preserves valid deep links and rejects invalid/admin-only pages
   assert.equal(normalizeTab('admin_inventaris', 'siswa'), 'dashboard');
   assert.equal(normalizeTab('admin_inventaris', 'admin'), 'admin_inventaris');
 });
+test('dashboard prioritizes an overdue return and never offers pickup on a closed service day', async () => {
+  const code = compile('../src/borrowerDashboard.ts')
+    .replace('../shared/loan-time.js', new URL('../shared/loan-time.js', import.meta.url).href);
+  const { getDashboardTask } = await import(url(code));
+  const clock = { date: '2026-12-08', time: '09:30' };
+  const weekly = Array(7).fill({ open: '06:00', close: '15:30' });
+  const open = { version: 1, weekly, overrides: {} };
+  const closed = { version: 2, weekly, overrides: { '2026-12-08': null } };
+  const base = { tgl_mulai: '2026-12-08', jam_ambil: '09:00', tgl_kembali_rencana: '2026-12-09', jam_kembali: '13:00' };
+  const pickup = { ...base, id: 'pickup', status: 'disetujui' };
+  const overdue = { ...base, id: 'overdue', status: 'terlambat', tgl_kembali_rencana: '2026-12-07' };
+  assert.deepEqual(getDashboardTask([pickup, overdue], clock, open), { loan: overdue, kind: 'return' });
+  assert.deepEqual(getDashboardTask([pickup], clock, open), { loan: pickup, kind: 'pickup' });
+  assert.deepEqual(getDashboardTask([pickup], clock, closed), { loan: pickup, kind: 'review' });
+  const legacy = { ...pickup, jam_ambil: null, surat_waktu_mulai: '09:00' };
+  const laterOpening = { ...open, overrides: { '2026-12-08': { open: '07:00', close: '15:30' } } };
+  assert.deepEqual(getDashboardTask([legacy], clock, laterOpening), { loan: legacy, kind: 'pickup' });
+});
 test('browser cache only accepts server writes; account isolation and refresh races', async () => {
   const storage = new Map([['sipinjam_users', '[{"password":"legacy"}]']]);
   globalThis.localStorage = { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) };

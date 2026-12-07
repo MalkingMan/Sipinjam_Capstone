@@ -53,18 +53,18 @@ function ServiceDateCalendar({ id, value, min, onChange, className, disabledDate
     <button ref={trigger} type="button" id={id} aria-expanded={open} aria-controls={open ? id + '-calendar' : undefined}
       aria-describedby={issue ? id + '-issue' : undefined}
       onClick={() => { if (!open) setMonth((value && value >= min ? value : min).slice(0, 7)); setOpen(!open); }}
-      className={`flex items-center justify-between gap-1 focus-visible:ring-2 focus-visible:ring-slate-600 ${className}`}>
-      <span>{value ? fmtShortDate(value) : 'dd/mm/yy'}</span><Calendar aria-hidden="true" className="h-4 w-4 shrink-0" />
+      className={`flex items-center justify-between gap-1 ${className}`}>
+      <span>{value ? fmtShortDate(value) : 'dd/mm/yy'}</span><Calendar aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--sip-blue)]" />
     </button>
     {issue && <p id={id + '-issue'} className="mt-1 text-xs text-red-700">{issue}</p>}
     {open && <div id={id + '-calendar'} role="group" aria-label={calendarLabel}
-      className="absolute left-0 top-full z-40 mt-1 w-64 max-w-[calc(100vw-3rem)] rounded-lg border border-gray-300 bg-white p-2 shadow-lg">
+      className="absolute left-0 top-full z-40 mt-1 w-64 max-w-[calc(100vw-4.5rem)] rounded-[7px] border border-[var(--sip-border)] bg-white p-2 shadow-lg">
       <div className="flex items-center justify-between">
         <button type="button" aria-label="Bulan sebelumnya" disabled={previous < min.slice(0, 7)} onClick={() => setMonth(previous)}
-          className="grid size-9 place-items-center rounded hover:bg-slate-100 disabled:opacity-35"><ChevronLeft size={18} aria-hidden="true" /></button>
-        <p aria-live="polite" className="text-sm font-semibold text-slate-900">{monthLabel.format(new Date(first + 'T00:00:00Z'))}</p>
+          className="grid size-9 place-items-center rounded hover:bg-[var(--sip-tint)] disabled:opacity-35"><ChevronLeft size={18} aria-hidden="true" /></button>
+        <p aria-live="polite" className="text-sm font-semibold text-[var(--sip-navy)]">{monthLabel.format(new Date(first + 'T00:00:00Z'))}</p>
         <button type="button" aria-label="Bulan berikutnya" onClick={() => setMonth(next)}
-          className="grid size-9 place-items-center rounded hover:bg-slate-100"><ChevronRight size={18} aria-hidden="true" /></button>
+          className="grid size-9 place-items-center rounded hover:bg-[var(--sip-tint)]"><ChevronRight size={18} aria-hidden="true" /></button>
       </div>
       <div ref={days} className="grid grid-cols-7 gap-0.5 text-center text-xs" onKeyDown={event => {
         const offset = dayOffsets[event.key as keyof typeof dayOffsets];
@@ -84,7 +84,7 @@ function ServiceDateCalendar({ id, value, min, onChange, className, disabledDate
           return <button key={date} type="button" data-date={date} disabled={Boolean(reason)} aria-pressed={selected}
             aria-label={dayLabel.format(new Date(date + 'T00:00:00Z')) + (reason ? '. ' + reason : '')} title={reason || undefined}
             onClick={() => { onChange(date); setOpen(false); trigger.current?.focus(); }}
-            className={`min-h-9 rounded ${selected ? 'bg-slate-700 font-semibold text-white' : 'text-slate-900 hover:bg-slate-100'} disabled:bg-slate-50 disabled:text-slate-500 disabled:line-through`}>
+            className={`min-h-9 rounded ${selected ? 'bg-[var(--sip-blue)] font-semibold text-white' : 'text-[var(--sip-navy)] hover:bg-[var(--sip-tint)]'} disabled:bg-slate-50 disabled:text-slate-500 disabled:line-through`}>
             {Number(date.slice(-2))}
           </button>;
         })}
@@ -99,7 +99,7 @@ export default function LoanDateInput(props: DateInputProps) {
   if (props.disabledDateReason) return <ServiceDateCalendar {...props} />;
   const { id, value, min, max, onChange, className } = props;
   return (
-    <div className={`relative flex items-center justify-between focus-within:ring-2 focus-within:ring-blue-500 ${className}`}>
+    <div className={`relative flex items-center justify-between focus-within:ring-2 focus-within:ring-[var(--sip-blue)] ${className}`}>
       <span aria-hidden="true">{value ? fmtShortDate(value) : 'dd/mm/yy'}</span>
       <Calendar aria-hidden="true" className="h-4 w-4" />
       <input id={id} type="date" value={value} min={min} max={max} required

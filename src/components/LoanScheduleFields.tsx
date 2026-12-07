@@ -4,10 +4,11 @@ import { getServiceCalendar } from '../data/db';
 import LoanDateInput from './LoanDateInput';
 import SchoolTimePicker from './SchoolTimePicker';
 
-export default function LoanScheduleFields({ schedule, onChange, idPrefix = '' }: {
+export default function LoanScheduleFields({ schedule, onChange, idPrefix = '', compact = false }: {
   schedule: LoanSchedule;
   onChange: (schedule: LoanSchedule) => void;
   idPrefix?: string;
+  compact?: boolean;
 }) {
   const now = new Date();
   const clock = schoolClock(now);
@@ -26,12 +27,12 @@ export default function LoanScheduleFields({ schedule, onChange, idPrefix = '' }
   const returnDateIssue = (date: string) => !serviceHours(calendar, date)
     ? 'TU tutup pada tanggal pengembalian tersebut.'
     : date === tglMulai && !returnOptions(date).length ? 'Tanggal ini tidak memiliki jam pengembalian setelah jadwal pengambilan.' : null;
-  const dateClass = 'w-full h-11 px-3 bg-gray-50 border border-gray-300 rounded-md text-sm text-gray-900';
-  const labelClass = 'block text-xs font-medium text-gray-600 mb-1';
+  const dateClass = 'min-h-11 w-full rounded-[7px] border border-[var(--sip-border)] bg-white px-2 text-sm text-[var(--sip-ink)] sm:px-3';
+  const labelClass = 'mb-1.5 block text-xs font-medium text-[var(--sip-muted)]';
 
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-      <div>
+    <div className={`grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 ${compact ? '' : 'md:grid-cols-4'}`}>
+      <div className="min-w-0">
         <label htmlFor={idPrefix + 'tgl_mulai'} className={labelClass}>Tanggal pengambilan</label>
         <LoanDateInput id={idPrefix + 'tgl_mulai'} min={minDate} value={tglMulai} className={dateClass}
           calendarLabel="Kalender pengambilan" disabledDateReason={pickupDateIssue}
@@ -44,7 +45,7 @@ export default function LoanScheduleFields({ schedule, onChange, idPrefix = '' }
       </div>
       <SchoolTimePicker id={idPrefix + 'jam_ambil'} label="Jam pengambilan (WIB)" value={jamAmbil} allowed={pickupTimes}
         onChange={value => onChange({ ...schedule, jamAmbil: value, jamKembali: returnOptions(tglKembali, tglMulai, value).includes(jamKembali) ? jamKembali : '' })} />
-      <div>
+      <div className="min-w-0">
         <label htmlFor={idPrefix + 'tgl_kembali'} className={labelClass}>Tanggal pengembalian</label>
         <LoanDateInput id={idPrefix + 'tgl_kembali'} min={tglMulai > minDate ? tglMulai : minDate} value={tglKembali} className={dateClass}
           calendarLabel="Kalender pengembalian" disabledDateReason={returnDateIssue}

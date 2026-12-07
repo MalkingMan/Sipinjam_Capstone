@@ -1,7 +1,7 @@
 
 import React from "react";
 import { getPengaturanSurat } from "../data/db";
-import { ArrowLeft, Printer } from "lucide-react";
+import PrintToolbar from './PrintToolbar';
 import SchoolLetterhead from './SchoolLetterhead';
 
 export default function CetakTemplateKosongView({ onBack }: { onBack: () => void }) {
@@ -12,24 +12,8 @@ export default function CetakTemplateKosongView({ onBack }: { onBack: () => void
   };
 
   return (
-    <div className="bg-[#E5E7EB] min-h-screen relative font-['Times_New_Roman',_Times,_serif] text-[#1a1a1a] pb-10">
-      {/* Toolbar for Preview */}
-      <div className="print:hidden sticky top-0 mx-2 sm:mx-4 mb-4 ml-auto w-fit max-w-[calc(100%-1rem)] flex-wrap bg-[#334155] text-white px-4 py-2.5 rounded-lg shadow-xl flex gap-3 items-center z-50 font-sans text-xs">
-        <button
-          onClick={onBack}
-          className="flex items-center gap-1.5 hover:bg-white/10 px-2 py-1.5 rounded transition cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" /> Kembali
-        </button>
-        <span className="opacity-50">|</span>
-        <span className="font-bold">Template Surat Blanko (Kosong)</span>
-        <button
-          onClick={handlePrint}
-          className="bg-white text-[#334155] hover:bg-slate-100 flex items-center gap-1.5 px-3 py-1.5 rounded shadow-sm transition font-bold cursor-pointer"
-        >
-          <Printer className="w-4 h-4" /> Cetak / Simpan PDF
-        </button>
-      </div>
+    <div className="relative min-h-screen bg-[var(--sip-paper)] pb-10 font-['Times_New_Roman',_Times,_serif] text-[#1a1a1a] print:bg-white print:pb-0">
+      <PrintToolbar title="Template surat kosong" onBack={onBack} onPrint={handlePrint} />
 
       <style>{`
         @media print {

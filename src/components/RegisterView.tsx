@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { apiCompleteReset, apiRegister } from '../data/api';
 import type { User } from '../types';
+import SchoolIdentity from './SchoolIdentity';
 
 interface RegisterViewProps {
   onBack: () => void;
@@ -13,7 +14,7 @@ export default function RegisterView({ onBack, onSuccess }: RegisterViewProps) {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [completedUser, setCompletedUser] = useState<User | null>(null);
-  const input = 'mt-1 w-full min-h-11 rounded-lg border border-gray-300 px-3 text-base focus-visible:outline-2 focus-visible:outline-slate-600';
+  const input = 'mt-1 w-full min-h-11 rounded-[7px] border border-[var(--sip-border)] bg-white px-3 text-base';
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -48,9 +49,11 @@ export default function RegisterView({ onBack, onSuccess }: RegisterViewProps) {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
-      <section className="w-full max-w-md space-y-4 rounded-2xl border border-gray-200 bg-white p-6">
-        <h1 className="text-xl font-semibold">{useCode ? 'Buat password dengan kode TU' : 'Buat password guru / staf'}</h1>
+    <div className="sip-auth-page">
+      <header className="sip-auth-header"><div className="sip-masthead-inner"><SchoolIdentity /></div></header>
+      <main className="sip-auth-content">
+      <section className="sip-panel sip-auth-card space-y-4">
+        <h1 className="sip-title">{useCode ? 'Buat kata sandi dengan kode TU' : 'Buat kata sandi guru / staf'}</h1>
         {!completedUser && !message && <p className="text-sm text-gray-600">{useCode
           ? 'Masukkan kode sekali pakai yang diberikan TU untuk mengaktifkan akun atau mengganti password. Minta kode baru ke TU jika kode kedaluwarsa.'
           : 'Buat password untuk akun guru atau staf yang disiapkan sekolah. Setelah itu, bawa identitas Anda ke TU untuk pengaktifan akun.'}</p>}
@@ -72,15 +75,16 @@ export default function RegisterView({ onBack, onSuccess }: RegisterViewProps) {
               <input required name="confirmation" type="password" minLength={6} autoComplete="new-password" className={input} />
             </label>
           </fieldset>}
-          {!message && <button disabled={busy} className="min-h-11 w-full rounded-lg bg-slate-700 px-4 text-white hover:bg-slate-800 disabled:opacity-60">{busy ? 'Memproses…' : completedUser ? 'Lanjut ke dasbor' : 'Simpan password'}</button>}
-          <button type="button" disabled={busy} onClick={onBack} className="min-h-11 w-full rounded-lg border border-gray-300 px-4 hover:bg-slate-50">Kembali ke login</button>
+          {!message && <button disabled={busy} className="sip-button w-full">{busy ? 'Memproses…' : completedUser ? 'Lanjut ke dasbor' : 'Simpan kata sandi'}</button>}
+          <button type="button" disabled={busy} onClick={onBack} className="sip-button-secondary w-full">Kembali ke halaman masuk</button>
         </form>
-        {!completedUser && <button type="button" disabled={busy} className="min-h-11 rounded text-sm text-slate-700 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-slate-600" onClick={() => {
+        {!completedUser && <button type="button" disabled={busy} className="sip-button-link underline underline-offset-4" onClick={() => {
           setUseCode(!useCode);
           setError('');
           setMessage('');
         }}>{useCode ? 'Buat password akun guru / staf' : 'Gunakan kode dari TU'}</button>}
       </section>
-    </main>
+      </main>
+    </div>
   );
 }

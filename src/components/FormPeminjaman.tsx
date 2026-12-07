@@ -27,7 +27,8 @@ import { ApiError } from '../data/api';
 import { CIVIL_TIME_OPTIONS, scheduleError, loanDeadlines } from '../../shared/loan-time.js';
 import SchoolTimePicker from './SchoolTimePicker';
 import {
-  ShoppingBag,
+  ArrowRight,
+  CalendarDays,
   ArrowLeft,
   Send,
   CheckCircle,
@@ -89,6 +90,16 @@ export default function FormPeminjaman({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submittedLoan, setSubmittedLoan] = useState<Peminjaman | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const previousStep = useRef(step);
+  useEffect(() => {
+    if (errorMsg) errorRef.current?.focus();
+  }, [errorMsg]);
+  useEffect(() => {
+    if (submittedLoan || previousStep.current !== step) headingRef.current?.focus();
+    previousStep.current = step;
+  }, [step, submittedLoan]);
   const requestId = useRef(savedDraft?.pending?.id || crypto.randomUUID());
   const submitting = useRef(false);
 
@@ -269,377 +280,316 @@ export default function FormPeminjaman({
 
   const reviewItems = pendingRequest.current?.items ?? daftarPinjam;
 
-  // ── Input classes ──
-  const inputClass = "w-full h-11 px-3 bg-gray-50 border border-gray-300 rounded-md text-sm text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition-all";
-  const selectClass = "w-full h-11 px-3 bg-gray-50 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500";
-  const labelClass = "block text-xs font-medium text-gray-600 mb-1";
+  const inputClass = "w-full min-h-11 rounded-[7px] border border-[var(--sip-border)] bg-white px-3 text-sm text-[var(--sip-ink)]";
+  const selectClass = inputClass;
+  const labelClass = "mb-1.5 block text-sm font-medium text-[var(--sip-ink)]";
 
-  // ── Success page ──
   if (submittedLoan) {
-    const requiresLetter = true;
     return (
-      <div className="p-4 md:p-6 max-w-lg mx-auto font-sans">
-        <div className="bg-white border border-gray-200 rounded-xl shadow-sm p-6 text-center space-y-5 animate-fade-in">
-          <div className="w-14 h-14 bg-green-50 text-[#16A34A] border border-green-200 flex items-center justify-center rounded-xl mx-auto">
-            <CheckCircle className="w-8 h-8" />
-          </div>
-
-          <div className="space-y-1">
-            <h2 className="text-xl font-semibold text-gray-900">Pengajuan Berhasil Dikirim!</h2>
-            <p className="text-sm text-gray-500">Formulir Anda telah terdaftar di sistem TU Sarpras.</p>
-          </div>
-
-          <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 text-left space-y-2">
-            <div className="flex justify-between border-b border-gray-100 pb-2 text-xs">
-              <span className="text-gray-500 font-medium">Kode Transaksi:</span>
-              <span className="font-semibold text-[#334155]">{submittedLoan.kode}</span>
+      <div className="sip-page">
+        <section aria-labelledby="form-success" className="sip-panel mx-auto max-w-2xl overflow-hidden">
+          <header className="space-y-3 bg-[var(--sip-navy)] p-5 text-white sm:p-8">
+            <CheckCircle className="h-8 w-8" aria-hidden="true" />
+            <h1 ref={headingRef} tabIndex={-1} id="form-success" className="text-2xl font-semibold sm:text-3xl">Pengajuan berhasil dikirim</h1>
+            <p className="text-sm text-[var(--sip-tint)]">Pengajuan {submittedLoan.kode} tercatat di sistem TU Sarpras.</p>
+          </header>
+          <div className="space-y-5 p-5 sm:p-8">
+            <dl className="grid gap-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-6">
+              <dt className="sip-muted">Jadwal pengambilan</dt>
+              <dd className="font-semibold">{fmtShortDate(submittedLoan.tgl_mulai)}{submittedLoan.jam_ambil && ` · ${submittedLoan.jam_ambil} WIB`}</dd>
+            </dl>
+            <div className="rounded-[10px] bg-[var(--sip-tint)] p-4">
+              <h2 className="font-semibold text-[var(--sip-navy)]">Cetak dan serahkan surat fisik</h2>
+              <p className="sip-muted mt-1 text-sm">
+                Serahkan surat ke TU sebelum {fmtShortDate(submittedLoan.tgl_mulai)} pukul {loanDeadlines(submittedLoan).letter.slice(-5)} WIB. Pantau status di Peminjaman Saya.
+              </p>
             </div>
-            <div className="flex justify-between border-b border-gray-100 pb-2 text-xs">
-              <span className="text-gray-500 font-medium">Tanggal Mulai:</span>
-              <span className="font-medium text-gray-700">{fmtShortDate(submittedLoan.tgl_mulai)}</span>
-            </div>
-            <div className="flex justify-between text-xs">
-              <span className="text-gray-500 font-medium">Tahap Berikutnya:</span>
-              <span className="font-medium text-gray-700">{requiresLetter ? 'Cetak dan serahkan surat fisik ke TU' : 'Verifikasi oleh petugas TU'}</span>
-            </div>
-          </div>
-
-          <p className="text-xs text-gray-600 leading-relaxed bg-green-50 p-3 border border-green-100 rounded-lg text-left">
-            Cetak dan serahkan surat fisik ke TU sebelum {fmtShortDate(submittedLoan.tgl_mulai)} pukul {loanDeadlines(submittedLoan).letter.slice(-5)} WIB. Pantau status di Peminjaman Saya.
-          </p>
-
-
-          <div className="space-y-3">
-            {requiresLetter && (
-              <button
-                type="button"
-                onClick={() => onPrintSurat(submittedLoan.id)}
-                className="w-full flex items-center justify-center gap-2 bg-[#334155] hover:bg-[#1E293B] text-white font-medium min-h-11 px-4 py-2 rounded-lg text-sm transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700"
-              >
-                <Printer className="w-4 h-4" aria-hidden="true" />
-                Cetak Surat
+            <div className="grid gap-2 sm:flex sm:flex-wrap">
+              <button type="button" onClick={() => onPrintSurat(submittedLoan.id)} className="sip-button">
+                <Printer className="h-4 w-4" aria-hidden="true" />
+                Cetak surat
               </button>
-            )}
-            <button
-              type="button"
-              onClick={onSuccess}
-              className={`w-full font-medium min-h-11 px-4 py-2 rounded-lg text-sm transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 ${requiresLetter ? 'border border-gray-300 bg-white hover:bg-gray-50 text-slate-700' : 'bg-[#334155] hover:bg-[#1E293B] text-white'}`}
-            >
-              Lihat Peminjaman Saya
-            </button>
+              <button type="button" onClick={onSuccess} className="sip-button-secondary">Lihat Peminjaman Saya</button>
+            </div>
           </div>
-        </div>
+        </section>
       </div>
     );
   }
 
   return (
-    <div id="form_peminjaman_view" className="p-4 md:p-6 max-w-2xl mx-auto space-y-5 font-sans">
-
-      {/* Header */}
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          aria-label="Kembali ke katalog"
-          onClick={onCancel}
-          className="p-2 bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-200 rounded-lg shrink-0 cursor-pointer transition"
-        >
-          <ArrowLeft className="w-4 h-4" />
+    <div id="form_peminjaman_view" className="sip-page space-y-5 sm:space-y-6">
+      <header>
+        <button type="button" onClick={onCancel} className="sip-button-link mb-2">
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Kembali ke katalog
         </button>
-        <div>
-          <h2 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
-            <ShoppingBag className="w-5 h-5 text-gray-500" />
-            Formulir Peminjaman
-          </h2>
-          <span className="text-xs text-gray-500 block mt-0.5">SMAN 1 Sentolo · DI Yogyakarta</span>
-        </div>
-      </div>
+        <h1 ref={headingRef} tabIndex={-1} className="sip-title">Form peminjaman</h1>
+        <p className="sip-muted mt-2 text-sm sm:text-base">
+          Langkah {step} dari 2 · {step === 1 ? 'Data kegiatan' : 'Tinjau pengajuan'}
+        </p>
+      </header>
 
-      {/* Step Indicator */}
-      <div className="flex items-center gap-2">
-        <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium ${step >= 1 ? 'bg-[#334155] text-white' : 'bg-gray-200 text-gray-500'}`}>1</div>
-        <div className={`flex-1 h-0.5 ${step >= 2 ? 'bg-[#334155]' : 'bg-gray-200'}`}></div>
-        <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium ${step >= 2 ? 'bg-[#334155] text-white' : 'bg-gray-200 text-gray-500'}`}>2</div>
-        <span className="text-xs text-gray-500">{step === 1 ? 'Data Kegiatan' : 'Review & Kirim'}</span>
-      </div>
+      <ol aria-label="Tahap pengajuan" className="grid max-w-2xl grid-cols-2 gap-2 sm:gap-3">
+        {['Data kegiatan', 'Tinjau dan kirim'].map((label, index) => (
+          <li key={label} aria-current={step === index + 1 ? 'step' : undefined}
+            className={`flex min-w-0 items-center gap-2 rounded-[7px] border px-2.5 py-2 text-sm font-medium sm:px-3 ${step === index + 1 ? 'border-[var(--sip-blue)] bg-[var(--sip-tint)] text-[var(--sip-navy)]' : 'border-[var(--sip-border)] bg-white text-[var(--sip-muted)]'}`}>
+            <span className={`grid size-6 shrink-0 place-items-center rounded-full text-xs ${step === index + 1 ? 'bg-[var(--sip-navy)] text-white' : 'bg-[var(--sip-paper)] text-[var(--sip-muted)]'}`}>{index + 1}</span>
+            {label}
+          </li>
+        ))}
+      </ol>
 
       {draftError ? <p role="status" className="text-sm text-amber-800">Draft belum bisa disimpan di browser ini.</p> : draftSaved && <p className="text-sm text-gray-600">Draft tersimpan di perangkat ini.</p>}
       {pendingRequest.current && <p className="text-sm text-amber-800">Pengiriman sebelumnya belum terkonfirmasi. Ajukan kembali untuk memeriksa pengajuan yang sama.</p>}
       <form
         noValidate
         onSubmit={(e) => { e.preventDefault(); handleSubmit(); }}
-        className="bg-white rounded-2xl border border-gray-200 shadow-soft p-4 md:p-6 space-y-5"
+        className="space-y-5"
       >
-            {errorMsg && (
-              <div role="alert" aria-live="assertive" className="p-3 bg-red-50 text-xs text-red-700 border border-red-200 rounded-lg flex items-start gap-2">
-                <Info className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{errorMsg}</span>
-              </div>
-            )}
+        {errorMsg && (
+          <div ref={errorRef} tabIndex={-1} role="alert" className="flex items-start gap-2 rounded-[7px] border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
         {step === 1 && (
-          <div className="space-y-5 animate-fade-in">
-            {/* Error & Warning */}
+          <>
             {inclusiveDurationDays > 7 && (
-              <div role="status" aria-live="polite" className="p-3 bg-amber-50 text-xs text-amber-800 border-l-2 border-amber-400 rounded-lg flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div role="status" aria-live="polite" className="flex items-start gap-2 rounded-[7px] border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                <AlertTriangle aria-hidden="true" className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>Durasi melebihi tujuh hari. Siapkan persetujuan wali kelas atau pembina untuk diperiksa TU.</span>
               </div>
             )}
 
-            <section className="space-y-2">
-              <h3 className="font-semibold text-slate-900">Jadwal pengambilan dan pengembalian</h3>
-              <LoanScheduleFields schedule={schedule} onChange={next => { setErrorMsg(null); onScheduleChange(next); }} />
-              <p className="text-sm text-slate-700">{scheduleIssue || 'Stok dihitung dari waktu pengambilan sampai pengembalian. TU harus menerima surat sebelum waktu pengambilan.'}</p>
-            </section>
+            <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+              <section aria-labelledby="form-activity" className="sip-panel min-w-0 space-y-4 p-4 sm:p-5">
+                <h2 id="form-activity" className="text-lg font-semibold text-[var(--sip-navy)]">Data kegiatan</h2>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="kategori_kegiatan" className={labelClass}>Organisasi atau sifat kegiatan</label>
+                    <select
+                      id="kategori_kegiatan"
+                      value={organisasiId}
+                      onChange={(e) => { setOrganisasiId(e.target.value); setEkstraNama(''); setKelasId(''); setPersonId(''); setSuratKetua(''); }}
+                      className={selectClass}
+                    >
+                      <option value="">Pilih organisasi</option>
+                      {organisasi.map(o => <option key={o.id} value={o.id}>{o.nama} ({o.kode})</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="keperluan_field" className={labelClass}>Keperluan</label>
+                    <input
+                      id="keperluan_field"
+                      type="text"
+                      placeholder="Contoh: Dokumentasi Upacara Bendera SMAN 1"
+                      value={keperluan}
+                      onChange={(e) => setKeperluan(e.target.value)}
+                      className={inputClass}
+                      required
+                    />
+                  </div>
+                </div>
 
-            {/* Barang Section */}
-            <div className="space-y-2">
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wide border-b border-gray-100 pb-2">
-                Barang yang Akan Dipinjam
-              </p>
-              <div className="space-y-2">
-                {daftarPinjam.map((item) => {
-                  const matchedProp = allBarang.find((b) => b.id === item.barang_id);
-                  const available = matchedProp ? stockForSchedule(matchedProp) : 0;
-                  const update = (quantity: number) => { setErrorMsg(null); onUpdateQty(item.barang_id, quantity); };
-                  return (
-                    <div key={item.barang_id} className="flex flex-wrap justify-between items-center gap-2 bg-gray-50 p-2.5 rounded-lg border border-gray-200">
-                      <div className="flex-1">
-                        <p className="font-medium text-sm text-gray-800">{matchedProp ? matchedProp.nama : "Unknown"}</p>
-                        <p className="text-xs text-gray-500">{matchedProp?.kode}</p>
-                        {available !== null && (
-                          <p className={`text-sm ${item.jumlah > available ? 'text-red-700' : 'text-slate-700'}`}>
-                            {available} unit tersedia pada jadwal ini{item.jumlah > available && ' · Sesuaikan jumlah atau jadwal'}
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <label className="text-xs text-gray-600" htmlFor={`jumlah-${item.barang_id}`}>Jumlah</label>
-                        <button type="button" aria-label={`Kurangi jumlah ${matchedProp?.nama || 'barang'}`} disabled={item.jumlah <= 1} onClick={() => update(item.jumlah - 1)} className="min-w-11 min-h-11 rounded-lg border border-gray-300 text-lg disabled:opacity-40">−</button>
-                        <input id={`jumlah-${item.barang_id}`} type="text" inputMode="numeric" pattern="[0-9]*" value={item.jumlah} onChange={(e) => { const qty = Number(e.target.value); if (Number.isSafeInteger(qty) && qty > 0 && qty <= (available ?? 0)) update(qty); }} className="w-14 h-11 rounded border border-gray-300 px-2 text-sm text-center" />
-                        <button type="button" aria-label={`Tambah jumlah ${matchedProp?.nama || 'barang'}`} disabled={item.jumlah >= (available ?? 0)} onClick={() => update(item.jumlah + 1)} className="min-w-11 min-h-11 rounded-lg border border-gray-300 text-lg disabled:opacity-40">+</button>
-                        <button type="button" onClick={() => { setErrorMsg(null); onRemoveItem(item.barang_id); }} className="min-h-10 rounded border border-red-200 px-3 text-xs text-red-700 hover:bg-red-50" aria-label={`Hapus ${matchedProp?.nama || 'barang'} dari daftar`}>Hapus</button>
-                      </div>
+                {kategoriKegiatan === 'ekskul' && (
+                  <div>
+                    <label htmlFor="ekstra_nama" className={labelClass}>Nama Ekstrakurikuler</label>
+                    <select id="ekstra_nama" value={ekstraNama} onChange={(e) => setEkstraNama(e.target.value)} className={selectClass} required>
+                      <option value="">Pilih ekstrakurikuler</option>
+                      {ekstrakurikuler.map((nama) => <option key={nama} value={nama}>{nama}</option>)}
+                    </select>
+                  </div>
+                )}
+
+                {kategoriKegiatan === 'kelas' && <div><label htmlFor="kelas_peminjaman" className={labelClass}>Nama Kelas</label><select id="kelas_peminjaman" value={kelasId} onChange={e => setKelasId(e.target.value)} className={selectClass} required><option value="">Pilih kelas</option>{pilihanKelas.map(o => <option key={o.id} value={o.id}>{o.nama}</option>)}</select>{pilihanKelas.length === 0 && <p className="mt-1 text-xs text-amber-800">Belum ada kelas aktif. Hubungi admin TU untuk menambahkan kelas.</p>}</div>}
+                {/* Data surat wajib untuk semua kategori. */}
+                {needsSuratData ? (
+                <div className="space-y-4 rounded-[10px] border border-[var(--sip-border)] bg-[var(--sip-paper)] p-3 sm:p-4">
+                  <h3 className="text-base font-semibold text-[var(--sip-navy)]">Data surat pengajuan</h3>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="surat_nama_kegiatan" className={labelClass}>Nama Kegiatan (Untuk Surat)</label>
+                      <input id="surat_nama_kegiatan"
+                        type="text"
+                        placeholder="Contoh: Hari Kartini"
+                        value={suratNamaKegiatan}
+                        onChange={(e) => setSuratNamaKegiatan(e.target.value)}
+                        className={inputClass}
+                        required
+                      />
                     </div>
-                  );
-                })}
-              </div>
-            </div>
+                    <div>
+                      <label htmlFor="surat_tempat" className={labelClass}>Tempat Kegiatan</label>
+                      <input id="surat_tempat"
+                        type="text"
+                        placeholder="Contoh: SMAN 1 Sentolo"
+                        value={suratTempat}
+                        onChange={(e) => setSuratTempat(e.target.value)}
+                        className={inputClass}
+                        required
+                      />
+                    </div>
+                  </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label htmlFor="kategori_kegiatan" className={labelClass}>Organisasi / Sifat</label>
-                <select
-                  id="kategori_kegiatan"
-                  value={organisasiId}
-                  onChange={(e) => { setOrganisasiId(e.target.value); setEkstraNama(''); setKelasId(''); setPersonId(''); setSuratKetua(''); }}
-                  className={selectClass}
-                >
-                  <option value="">Pilih organisasi</option>
-                  {organisasi.map(o => <option key={o.id} value={o.id}>{o.nama} ({o.kode})</option>)}
-                </select>
-              </div>
-              <div className="sm:col-span-2">
-                <label htmlFor="keperluan_field" className={labelClass}>Keperluan Rinci / Nama Kegiatan</label>
-                <input
-                  id="keperluan_field"
-                  type="text"
-                  placeholder="Contoh: Dokumentasi Upacara Bendera SMAN 1"
-                  value={keperluan}
-                  onChange={(e) => setKeperluan(e.target.value)}
-                  className={inputClass}
-                  required
-                />
-              </div>
-            </div>
+                  <div className="grid grid-cols-1 gap-4">
+                    <div>
+                      <label htmlFor="surat_tanggal" className={labelClass}>Tanggal pelaksanaan kegiatan</label>
+                      <LoanDateInput id="surat_tanggal" min={tglMulai} max={tglKembali} value={suratTanggal} onChange={setSuratTanggal} className={inputClass} />
+                      <p className="mt-1 text-xs text-gray-600">Tanggal kegiatan boleh sesudah tanggal pengambilan.</p>
+                    </div>
+                  </div>
 
-            {kategoriKegiatan === 'ekskul' && (
-              <div>
-                <label htmlFor="ekstra_nama" className={labelClass}>Nama Ekstrakurikuler</label>
-                <select id="ekstra_nama" value={ekstraNama} onChange={(e) => setEkstraNama(e.target.value)} className={selectClass} required>
-                  <option value="">Pilih ekstrakurikuler</option>
-                  {ekstrakurikuler.map((nama) => <option key={nama} value={nama}>{nama}</option>)}
-                </select>
-              </div>
-            )}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <SchoolTimePicker id="surat_waktu_mulai" label="Jam mulai kegiatan (WIB)" value={suratWaktuMulai} onChange={setSuratWaktuMulai} allowed={eventStartTimes} />
+                    <SchoolTimePicker id="surat_waktu_selesai" label="Jam selesai kegiatan (WIB)" value={suratWaktuSelesai} onChange={setSuratWaktuSelesai} allowed={eventEndTimes} />
+                  </div>
 
-            {kategoriKegiatan === 'kelas' && <div><label htmlFor="kelas_peminjaman" className={labelClass}>Nama Kelas</label><select id="kelas_peminjaman" value={kelasId} onChange={e => setKelasId(e.target.value)} className={selectClass} required><option value="">Pilih kelas</option>{pilihanKelas.map(o => <option key={o.id} value={o.id}>{o.nama}</option>)}</select>{pilihanKelas.length === 0 && <p className="mt-1 text-xs text-amber-800">Belum ada kelas aktif. Hubungi admin TU untuk menambahkan kelas.</p>}</div>}
-            {/* Data surat wajib untuk semua kategori. */}
-            {needsSuratData ? (
-            <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-4">
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wide border-b border-gray-200 pb-2">
-                Data Surat Cetak
-              </p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-gray-200">
+                    <div>
+                      <label htmlFor="surat_ketua" className={labelClass}>{personLabel}</label>
+                      {kategoriKegiatan === 'osis' ? <input id="surat_ketua" type="text" placeholder={personLabel} value={suratKetua} onChange={(e) => setSuratKetua(e.target.value)} className={inputClass} maxLength={100} required /> : <><select id="surat_ketua" value={personId} className={selectClass} required onChange={e => setPersonId(e.target.value)}><option value="">{kategoriKegiatan === 'kelas' ? 'Pilih guru' : 'Pilih pelatih'}</option>{people.map(p => <option key={p.id} value={p.id}>{p.nama}</option>)}</select>{people.length === 0 && <p className="mt-1 text-xs text-amber-800">Daftar belum tersedia. Hubungi admin TU untuk menambahkan data.</p>}</>}
+                    </div>
+                  </div>
+                </div>
+                ) : (
+                  <div className="bg-blue-50/60 border border-blue-100 rounded-lg p-4 text-xs text-slate-700">
+                    Data ketua panitia dan surat organisasi tidak diperlukan untuk peminjaman kelas. Penanggung jawab transaksi adalah {currentUser.nama}.
+                  </div>
+                )}
                 <div>
-                  <label htmlFor="surat_nama_kegiatan" className={labelClass}>Nama Kegiatan (Untuk Surat)</label>
-                  <input id="surat_nama_kegiatan"
-                    type="text"
-                    placeholder="Contoh: Hari Kartini"
-                    value={suratNamaKegiatan}
-                    onChange={(e) => setSuratNamaKegiatan(e.target.value)}
-                    className={inputClass}
-                    required
+                  <label htmlFor="catatan_field" className={labelClass}>
+                    Catatan (opsional)
+                  </label>
+                  <textarea
+                    id="catatan_field"
+                    rows={3}
+                    maxLength={200}
+                    placeholder="Tulis catatan untuk TU"
+                    value={catatan}
+                    onChange={(e) => setCatatan(e.target.value)}
+                    className="w-full resize-y rounded-[7px] border border-[var(--sip-border)] bg-white px-3 py-2 text-sm text-[var(--sip-ink)]"
                   />
                 </div>
-                <div>
-                  <label htmlFor="surat_tempat" className={labelClass}>Tempat Kegiatan</label>
-                  <input id="surat_tempat"
-                    type="text"
-                    placeholder="Contoh: SMAN 1 Sentolo"
-                    value={suratTempat}
-                    onChange={(e) => setSuratTempat(e.target.value)}
-                    className={inputClass}
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4">
-                <div>
-                  <label htmlFor="surat_tanggal" className={labelClass}>Tanggal pelaksanaan kegiatan</label>
-                  <LoanDateInput id="surat_tanggal" min={tglMulai} max={tglKembali} value={suratTanggal} onChange={setSuratTanggal} className={inputClass} />
-                  <p className="mt-1 text-xs text-gray-600">Tanggal kegiatan boleh sesudah tanggal pengambilan.</p>
-                </div>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <SchoolTimePicker id="surat_waktu_mulai" label="Jam mulai kegiatan (WIB)" value={suratWaktuMulai} onChange={setSuratWaktuMulai} allowed={eventStartTimes} />
-                <SchoolTimePicker id="surat_waktu_selesai" label="Jam selesai kegiatan (WIB)" value={suratWaktuSelesai} onChange={setSuratWaktuSelesai} allowed={eventEndTimes} />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-gray-200">
-                <div>
-                  <label htmlFor="surat_ketua" className={labelClass}>{personLabel}</label>
-                  {kategoriKegiatan === 'osis' ? <input id="surat_ketua" type="text" placeholder={personLabel} value={suratKetua} onChange={(e) => setSuratKetua(e.target.value)} className={inputClass} maxLength={100} required /> : <><select id="surat_ketua" value={personId} className={selectClass} required onChange={e => setPersonId(e.target.value)}><option value="">{kategoriKegiatan === 'kelas' ? 'Pilih guru' : 'Pilih pelatih'}</option>{people.map(p => <option key={p.id} value={p.id}>{p.nama}</option>)}</select>{people.length === 0 && <p className="mt-1 text-xs text-amber-800">Daftar belum tersedia. Hubungi admin TU untuk menambahkan data.</p>}</>}
-                </div>
+              </section>
+              <div className="min-w-0 space-y-5">
+                <section aria-labelledby="form-schedule" className="sip-panel space-y-3 p-4 sm:p-5">
+                  <h2 id="form-schedule" className="flex items-center gap-2 text-lg font-semibold text-[var(--sip-navy)]">
+                    <CalendarDays className="h-5 w-5 shrink-0" aria-hidden="true" />
+                    Jadwal pengambilan dan pengembalian
+                  </h2>
+                  <LoanScheduleFields schedule={schedule} onChange={next => { setErrorMsg(null); onScheduleChange(next); }} compact />
+                  <p role="status" className={scheduleIssue ? "text-sm text-amber-900" : "sip-muted text-sm"}>{scheduleIssue || 'Stok dihitung dari waktu pengambilan sampai pengembalian. TU harus menerima surat sebelum waktu pengambilan.'}</p>
+                </section>
+                {tglMulai && tglKembali && inclusiveDurationDays > 7 && (
+                  <label className="flex min-h-11 cursor-pointer items-start gap-2 rounded-[7px] border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                    <input
+                      type="checkbox"
+                      checked={hasPembinaApproval}
+                      onChange={(e) => setHasPembinaApproval(e.target.checked)}
+                      className="mt-0.5 size-4 shrink-0 accent-[var(--sip-blue)]"
+                    />
+                    <span>Saya telah memperoleh persetujuan wali kelas atau pembina untuk peminjaman lebih dari 7 hari.</span>
+                  </label>
+                )}
+                <section aria-labelledby="form-items" className="sip-panel space-y-2 p-4 sm:p-5">
+                  <h2 id="form-items" className="text-lg font-semibold text-[var(--sip-navy)]">Barang yang akan dipinjam</h2>
+                  {daftarPinjam.length === 0 && <p className="sip-muted text-sm">Daftar kosong. Tambahkan barang dari katalog.</p>}
+                  <div className="divide-y divide-[var(--sip-border)]">
+                    {daftarPinjam.map((item) => {
+                      const matchedProp = allBarang.find((b) => b.id === item.barang_id);
+                      const available = matchedProp ? stockForSchedule(matchedProp) : 0;
+                      const update = (quantity: number) => { setErrorMsg(null); onUpdateQty(item.barang_id, quantity); };
+                      return (
+                        <div key={item.barang_id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                          <div className="min-w-0 flex-1">
+                            <p className="break-words text-sm font-semibold text-[var(--sip-navy)]">{matchedProp ? matchedProp.nama : "Barang tidak dikenal"}</p>
+                            <p className="sip-muted text-xs">{matchedProp?.kode}</p>
+                            {available !== null && (
+                              <p className={`text-sm ${item.jumlah > available ? 'text-red-700' : 'text-slate-700'}`}>
+                                {available} unit tersedia pada jadwal ini{item.jumlah > available && ' · Sesuaikan jumlah atau jadwal'}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <label className="text-xs text-gray-600" htmlFor={`jumlah-${item.barang_id}`}>Jumlah</label>
+                            <button type="button" aria-label={`Kurangi jumlah ${matchedProp?.nama || 'barang'}`} disabled={item.jumlah <= 1} onClick={() => update(item.jumlah - 1)} className="min-h-11 min-w-11 rounded-[7px] border border-[var(--sip-border)] text-lg text-[var(--sip-navy)] hover:bg-[var(--sip-tint)] disabled:opacity-40">−</button>
+                            <input id={`jumlah-${item.barang_id}`} type="text" inputMode="numeric" pattern="[0-9]*" value={item.jumlah} onChange={(e) => { const qty = Number(e.target.value); if (Number.isSafeInteger(qty) && qty > 0 && qty <= (available ?? 0)) update(qty); }} className="h-11 w-14 rounded-[7px] border border-[var(--sip-border)] px-2 text-center text-sm" />
+                            <button type="button" aria-label={`Tambah jumlah ${matchedProp?.nama || 'barang'}`} disabled={item.jumlah >= (available ?? 0)} onClick={() => update(item.jumlah + 1)} className="min-h-11 min-w-11 rounded-[7px] border border-[var(--sip-border)] text-lg text-[var(--sip-navy)] hover:bg-[var(--sip-tint)] disabled:opacity-40">+</button>
+                            <button type="button" onClick={() => { setErrorMsg(null); onRemoveItem(item.barang_id); }} className="min-h-11 rounded-[7px] border border-red-200 px-3 text-xs text-red-700 hover:bg-red-50" aria-label={`Hapus ${matchedProp?.nama || 'barang'} dari daftar`}>Hapus</button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
               </div>
             </div>
-            ) : (
-              <div className="bg-blue-50/60 border border-blue-100 rounded-lg p-4 text-xs text-slate-700">
-                Data ketua panitia dan surat organisasi tidak diperlukan untuk peminjaman kelas. Penanggung jawab transaksi adalah {currentUser.nama}.
-              </div>
-            )}
 
-            {tglMulai && tglKembali && inclusiveDurationDays > 7 && (
-              <label className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={hasPembinaApproval}
-                  onChange={(e) => setHasPembinaApproval(e.target.checked)}
-                  className="mt-0.5"
-                />
-                <span>Saya telah memperoleh persetujuan wali kelas atau pembina untuk peminjaman lebih dari 7 hari.</span>
-              </label>
-            )}
-
-            {/* Catatan */}
-            <div>
-              <label htmlFor="catatan_field" className={labelClass}>
-                Alasan Khusus & Catatan Tambahan (Opsional)
-              </label>
-              <textarea
-                id="catatan_field"
-                rows={3}
-                maxLength={200}
-                placeholder="Tuliskan kelengkapan tambahan yang dibutuhkan (Maks 200 karakter)..."
-                value={catatan}
-                onChange={(e) => setCatatan(e.target.value)}
-                className="w-full px-3 py-2 bg-gray-50 border border-gray-300 rounded-md text-sm text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 resize-none"
-              />
-            </div>
-
-            {/* Buttons */}
-            <div className="pt-4 border-t border-gray-100 flex justify-between items-center gap-3">
-              <button
-                type="button"
-                onClick={onCancel}
-                className="px-4 py-2.5 bg-white hover:bg-gray-50 border border-gray-200 text-gray-700 text-sm font-medium rounded-lg transition cursor-pointer"
-              >
-                Batalkan
-              </button>
-              <button
-                type="button"
-                onClick={handleNextStep}
-                className="px-6 py-2.5 bg-[#334155] hover:bg-[#1E293B] text-white text-sm font-medium rounded-lg flex items-center gap-1.5 active:scale-95 transition cursor-pointer"
-              >
-                Review Akhir →
+            <div className="flex flex-wrap justify-between gap-3">
+              <button type="button" onClick={onCancel} className="sip-button-secondary">Batalkan</button>
+              <button type="button" onClick={handleNextStep} className="sip-button">
+                Tinjau pengajuan
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-          </div>
+          </>
         )}
 
         {step === 2 && (
-          <div className="space-y-5 animate-fade-in">
-            <h3 className="text-base font-semibold text-gray-900 border-b border-gray-100 pb-3">Review Akhir Peminjaman</h3>
-
-            {/* Rincian Barang */}
-            <div className="space-y-2">
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">
-                Rincian Barang yang Dipinjam
-              </p>
-              <div className="space-y-2">
-                {reviewItems.map((item, index) => {
-                  const matched = allBarang.find((b) => b.id === item.barang_id);
-                  return (
-                    <div key={index} className="flex justify-between items-center bg-gray-50 p-2.5 rounded-lg border border-gray-200">
-                      <div className="flex-1">
-                        <p className="font-medium text-sm text-gray-800">{matched ? matched.nama : "Barang tidak dikenal"}</p>
-                        <p className="text-xs text-gray-500">{matched?.kode}</p>
-                      </div>
-                      <div className="bg-[#334155] text-white px-2.5 py-1 rounded-lg text-xs font-medium min-w-[3.5rem] text-center">
-                        {item.jumlah} unit
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+          <div className="space-y-5">
+            <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+              <section aria-labelledby="review-items" className="sip-panel min-w-0 space-y-3 p-4 sm:p-5">
+                <h2 id="review-items" className="text-lg font-semibold text-[var(--sip-navy)]">Rincian barang</h2>
+                <ul className="divide-y divide-[var(--sip-border)]">
+                  {reviewItems.map(item => {
+                    const matched = allBarang.find(barang => barang.id === item.barang_id);
+                    return (
+                      <li key={item.barang_id} className="flex items-center justify-between gap-3 py-3">
+                        <div className="min-w-0">
+                          <p className="break-words font-semibold text-[var(--sip-navy)]">{matched?.nama || item.barang_nama || 'Barang tidak dikenal'}</p>
+                          {matched && <p className="sip-muted text-sm">{matched.kode}</p>}
+                        </div>
+                        <span className="shrink-0 rounded-[7px] bg-[var(--sip-tint)] px-2.5 py-1 text-sm font-medium text-[var(--sip-navy)]">{item.jumlah} unit</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <p className="sip-muted border-t border-[var(--sip-border)] pt-3 text-sm">
+                  {reviewItems.length} jenis · {reviewItems.reduce((total, item) => total + item.jumlah, 0)} unit
+                </p>
+              </section>
+              <section aria-labelledby="review-summary" className="sip-panel min-w-0 space-y-3 p-4 sm:p-5">
+                <h2 id="review-summary" className="text-lg font-semibold text-[var(--sip-navy)]">Jadwal dan data kegiatan</h2>
+                <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-x-3 gap-y-2 text-sm">
+                  <dt className="sip-muted">Ambil</dt><dd>{fmtShortDate(tglMulai)} · {jamAmbil} WIB</dd>
+                  <dt className="sip-muted">Kembali</dt><dd>{fmtShortDate(tglKembali)} · {jamKembali} WIB</dd>
+                  <dt className="sip-muted">Waktu pelaksanaan</dt><dd>{fmtShortDate(suratTanggal)} · {suratWaktuMulai}–{suratWaktuSelesai} WIB</dd>
+                  <dt className="sip-muted">Organisasi</dt><dd className="break-words">{selectedOrganisasi?.nama} ({selectedOrganisasi?.kode})</dd>
+                  {kategoriKegiatan === 'ekskul' && <><dt className="sip-muted">Ekstrakurikuler</dt><dd className="break-words">{ekstraNama}</dd></>}
+                  {kategoriKegiatan === 'kelas' && <><dt className="sip-muted">Kelas</dt><dd className="break-words">{pilihanKelas.find(o => o.id === kelasId)?.nama}</dd></>}
+                  <dt className="sip-muted">Penanggung jawab</dt><dd className="break-words">{chairName}</dd>
+                </dl>
+                <div className="rounded-[7px] bg-[var(--sip-tint)] p-3 text-sm text-[var(--sip-navy)]">
+                  Jika jadwal atau jumlah berubah sebelum pengambilan, pilih Revisi Pengajuan di Peminjaman Saya. Cetak ulang surat setelah revisi.
+                </div>
+              </section>
             </div>
 
-            <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-2.5">
-              <div className="flex justify-between border-b border-gray-100 pb-2">
-                <span className="text-xs text-gray-500 font-medium">Total Jenis Barang</span>
-                <span className="text-xs font-semibold text-gray-800">{reviewItems.length} Jenis</span>
-              </div>
-              <div className="flex justify-between border-b border-gray-100 pb-2">
-                <span className="text-xs text-gray-500 font-medium">Total Unit Barang</span>
-                <span className="text-xs font-semibold text-gray-800">{reviewItems.reduce((acc, curr) => acc + curr.jumlah, 0)} Unit</span>
-              </div>
-              <div className="flex justify-between border-b border-gray-100 pb-2">
-                <span className="text-xs text-gray-500 font-medium">Waktu Pelaksanaan</span>
-                <span className="text-xs font-semibold text-gray-800">{fmtShortDate(suratTanggal)}, {suratWaktuMulai}–{suratWaktuSelesai}</span>
-              </div>
-              <p className="text-sm">Ambil {fmtShortDate(tglMulai)} pukul {jamAmbil} WIB · Kembali {fmtShortDate(tglKembali)} pukul {jamKembali} WIB</p>
-              <div className="flex justify-between gap-3 border-b border-gray-100 pb-2"><span className="text-xs text-gray-500 font-medium">Organisasi</span><span className="text-xs font-semibold text-gray-800">{selectedOrganisasi?.nama} ({selectedOrganisasi?.kode})</span></div>
-              {kategoriKegiatan === 'ekskul' && <div className="flex justify-between border-b border-gray-100 pb-2"><span className="text-xs text-gray-500 font-medium">Ekstrakurikuler</span><span className="text-xs font-semibold text-gray-800">{ekstraNama}</span></div>}
-              {kategoriKegiatan === 'kelas' && <div className="flex justify-between border-b border-gray-100 pb-2"><span className="text-xs text-gray-500 font-medium">Kelas</span><span className="text-xs font-semibold text-gray-800">{pilihanKelas.find(o => o.id === kelasId)?.nama}</span></div>}
-              <div className="flex justify-between text-xs pt-1">
-                <span className="text-gray-500 font-medium">Penanggung Jawab:</span>
-                <span className="text-[#334155] font-semibold">{chairName}</span>
-              </div>
-            </div>
-
-            <div className="p-3 bg-amber-50 border-l-2 border-amber-400 rounded-lg text-xs text-amber-800">
-              Jika perlu mengubah jadwal atau jumlah sebelum pengambilan, buka Peminjaman Saya dan pilih Revisi Pengajuan. Cetak ulang surat setelah revisi.
-            </div>
-
-            <div className="pt-4 border-t border-gray-100 flex justify-between items-center gap-3">
+            <div className="flex flex-wrap justify-between gap-3">
               <button
                 type="button"
                 disabled={isSubmitting || Boolean(pendingRequest.current)}
                 onClick={() => { setErrorMsg(null); setStep(1); }}
-                className="px-4 py-2.5 bg-white hover:bg-gray-50 border border-gray-200 text-gray-700 text-sm font-medium rounded-lg transition cursor-pointer"
+                className="sip-button-secondary"
               >
-                ← Kembali Edit
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                Kembali ke data kegiatan
               </button>
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="flex-1 max-w-sm bg-[#334155] hover:bg-[#1E293B] text-white text-sm font-medium rounded-lg py-2.5 flex justify-center items-center gap-1.5 active:scale-95 transition cursor-pointer"
-              >
-                <Send className="w-4 h-4" />
-                {isSubmitting ? 'Menyinkronkan...' : 'Ajukan Peminjaman'}
+              <button type="submit" disabled={isSubmitting} className="sip-button">
+                <Send className="h-4 w-4" aria-hidden="true" />
+                {isSubmitting ? 'Mengirim…' : pendingRequest.current ? 'Coba kirim lagi' : 'Kirim pengajuan'}
               </button>
             </div>
           </div>

@@ -32,6 +32,8 @@ import { useAccessibleDialog } from "./useAccessibleDialog";
 import { getAvailableQuantityForPeriod, getLoanScheduleError, suggestPickupTime } from './dateAvailability';
 import type { LoanSchedule, ScheduleAvailability } from './dateAvailability';
 import { readLoanSchedule, writeLoanSchedule } from './loanDraft';
+import { fmtTgl } from './utils';
+import LoanNextStep, { pickupLabel } from './components/LoanNextStep';
 
 function loadLoanSchedule(userId?: string) {
   const schedule = readLoanSchedule(userId);
@@ -184,6 +186,10 @@ export default function App() {
     );
   }
 
+  if (activeTab === 'cetak_template') {
+    return <CetakTemplateKosongView onBack={() => navigate(currentUser.role === 'admin' ? 'admin_pengaturan' : 'peminjaman_saya')} />;
+  }
+
   const totalDaftarPinjamCount = daftarPinjam.reduce((acc, curr) => acc + curr.jumlah, 0);
 
   const getStatusLabel = (status: string) => {
@@ -223,7 +229,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col font-sans selection:bg-[#334155]/10 selection:text-[#334155]">
+    <div className="flex min-h-screen flex-col bg-[var(--sip-paper)] font-sans">
       <a href="#main-content" onClick={(event) => { event.preventDefault(); document.getElementById('main-content')?.focus(); }} className="sr-only fixed left-3 top-3 z-[100] rounded-lg bg-white px-4 py-2 text-slate-900 shadow focus:not-sr-only">Lewati ke konten utama</a>
       <Navbar
         currentUser={currentUser}
@@ -241,7 +247,7 @@ export default function App() {
           <button type="button" onClick={() => setSyncError(null)} className="min-h-9 px-2 font-semibold underline">Tutup</button>
         </div>
       )}
-      <main id="main-content" tabIndex={-1} className={`flex-1 pb-16 ${currentUser.role === 'admin' ? 'lg:pb-6' : 'md:pb-6'}`}>
+      <main id="main-content" tabIndex={-1} className={`flex-1 ${currentUser.role !== 'admin' ? 'sip-main-with-bottom-nav' : ''}`}>
         {activeTab === "admin_accounts" && currentUser.role === "admin" && <AdminAccounts currentUserId={currentUser.id} />}
         {activeTab === "dashboard" && currentUser.role !== "admin" && (
           <PeminjamDashboard
@@ -303,10 +309,6 @@ export default function App() {
           />
         )}
 
-        {activeTab === "cetak_template" && (
-          <CetakTemplateKosongView onBack={() => navigate("peminjaman_saya")} />
-        )}
-
         {activeTab === "admin_inventaris" && currentUser.role === "admin" && (
           <AdminInventaris
             key={currentUser.id}
@@ -332,6 +334,7 @@ export default function App() {
           />
         )}
       </main>
+      <footer className={`${currentUser.role === 'admin' ? '' : 'hidden md:block'} sip-muted mx-auto w-full max-w-[1320px] px-[var(--sip-gutter)] py-4 text-xs`}>SiPinjam · SMAN 1 Sentolo</footer>
 
       {/* Daftar Pinjam Sheet */}
       <DaftarPinjamSheet
@@ -346,14 +349,14 @@ export default function App() {
 
       {/* Loan Detail Modal */}
       {selectedPJMDetail && (
-        <div className="fixed inset-0 bg-gray-900/50 flex items-center justify-center p-4 z-50" onMouseDown={(event) => event.target === event.currentTarget && closeLoanDetail()}>
-          <div ref={loanDialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="loan-detail-title" className="bg-white rounded-2xl border border-gray-200 w-full max-w-md overflow-hidden flex flex-col shadow-lg animate-scale-up">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-brand-800/55 p-3 sm:p-5" onMouseDown={(event) => event.target === event.currentTarget && closeLoanDetail()}>
+          <div ref={loanDialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="loan-detail-title" className="sip-panel flex max-h-[calc(100dvh-24px)] w-full max-w-2xl flex-col overflow-hidden shadow-lg animate-scale-up">
 
             {/* Header */}
-            <div className="px-5 py-4 border-b border-gray-100 flex justify-between items-center">
-              <div className="flex items-center gap-2 text-[#334155]">
-                <ClipboardList className="w-4 h-4" />
-                <span id="loan-detail-title" className="font-semibold text-sm text-gray-900">Rincian Transaksi Peminjaman</span>
+            <div className="flex items-start justify-between gap-3 border-b border-[var(--sip-border)] bg-brand-100 px-4 py-3 sm:px-5">
+              <div className="min-w-0">
+                <p className="sip-muted flex items-center gap-2 text-xs"><ClipboardList className="h-4 w-4" aria-hidden="true" /> {selectedPJMDetail.kode}</p>
+                <h2 id="loan-detail-title" className="mt-1 break-words text-xl font-bold">{selectedPJMDetail.keperluan || 'Rincian peminjaman'}</h2>
               </div>
               <button
                 onClick={closeLoanDetail}
@@ -365,21 +368,22 @@ export default function App() {
             </div>
 
             {/* Content */}
-            <div className="p-5 text-sm text-gray-700 space-y-4 max-h-[70vh] overflow-y-auto">
+            <div className="min-h-0 space-y-4 overflow-y-auto p-4 text-sm sm:p-5">
 
               {/* Code + Status */}
-              <div className="flex justify-between items-center bg-gray-50 p-3 rounded-lg border border-gray-100">
+              <div className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-[var(--sip-border)] bg-brand-50 p-3">
                 <div>
                   <span className="text-xs text-gray-500 font-medium block">Kode Transaksi</span>
                   <span className="font-semibold text-[#334155] text-base">{selectedPJMDetail.kode}</span>
                 </div>
-                <div className="text-right">
+                <div className="sm:text-right">
                   <span className="text-xs text-gray-500 font-medium block">Status</span>
                   <span className={`text-xs font-semibold block mt-0.5 ${getStatusColor(selectedPJMDetail.status)}`}>
-                    {getStatusLabel(selectedPJMDetail.status)}
+                    {selectedPJMDetail.status === 'disetujui' ? pickupLabel(selectedPJMDetail) : getStatusLabel(selectedPJMDetail.status)}
                   </span>
                 </div>
               </div>
+              <LoanNextStep loan={selectedPJMDetail} />
 
               {/* Peminjam */}
               <PickupProof key={selectedPJMDetail.id} loan={selectedPJMDetail} editable={currentUser.role !== "admin" && selectedPJMDetail.peminjam_id === currentUser.id} />
@@ -412,14 +416,14 @@ export default function App() {
 
 
               {/* Dates */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <div className="p-2.5 border border-gray-100 rounded-lg bg-gray-50">
                   <span className="text-xs text-gray-500 block font-medium uppercase tracking-wide">Ambil Barang</span>
-                  <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{selectedPJMDetail.tgl_mulai}{selectedPJMDetail.jam_ambil && ` · ${selectedPJMDetail.jam_ambil} WIB`}</span>
+                  <span className="mt-0.5 block font-semibold">{fmtTgl(selectedPJMDetail.tgl_mulai)}{selectedPJMDetail.jam_ambil && ` · ${selectedPJMDetail.jam_ambil} WIB`}</span>
                 </div>
                 <div className="p-2.5 border border-gray-100 rounded-lg bg-gray-50">
                   <span className="text-xs text-gray-500 block font-medium uppercase tracking-wide">Harus Kembali</span>
-                  <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{selectedPJMDetail.tgl_kembali_rencana}{selectedPJMDetail.jam_kembali && ` · ${selectedPJMDetail.jam_kembali} WIB`}</span>
+                  <span className="mt-0.5 block font-semibold">{fmtTgl(selectedPJMDetail.tgl_kembali_rencana)}{selectedPJMDetail.jam_kembali && ` · ${selectedPJMDetail.jam_kembali} WIB`}</span>
                 </div>
               </div>
 
@@ -440,10 +444,10 @@ export default function App() {
             </div>
 
             {/* Footer */}
-            <div className="p-4 bg-gray-50 border-t border-gray-100 flex justify-end">
+            <div className="flex justify-end border-t border-[var(--sip-border)] bg-white p-3 sm:px-5">
               <button
                 onClick={closeLoanDetail}
-                className="px-4 py-2 bg-white hover:bg-gray-100 border border-gray-200 text-gray-700 text-sm font-medium rounded-lg transition cursor-pointer"
+                className="sip-button-secondary"
               >
                 Tutup
               </button>

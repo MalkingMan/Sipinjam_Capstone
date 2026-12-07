@@ -20,7 +20,7 @@ export default function PickupCorrectionDialog({ loan, onClose, onSaved }: { loa
   const close = useCallback(() => { if (!saving.current) onClose(); }, [onClose]);
   const dialog = useAccessibleDialog<HTMLDivElement>(true, close);
   const today = getLocalDateString();
-  const inputClass = 'w-full min-h-11 border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white';
+  const inputClass = 'w-full min-h-11 border border-[#D9DFE7] rounded-lg px-3 py-2 text-sm font-normal bg-white';
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (saving.current) return;
@@ -49,21 +49,21 @@ export default function PickupCorrectionDialog({ loan, onClose, onSaved }: { loa
       }
     } finally { saving.current = false; setBusy(false); }
   }
-  return <div className="fixed inset-0 z-50 bg-gray-900/50 p-4 flex items-center justify-center" onClick={close}>
-    <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="pickup-correction-title" tabIndex={-1} className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-5 shadow-xl" onClick={e => e.stopPropagation()}>
-      <h2 id="pickup-correction-title" className="text-lg font-semibold text-gray-900">Koreksi Pengambilan</h2>
-      <p className="mt-1 text-sm text-gray-600">{loan.kode} — {loan.peminjam_nama}. Catat kejadian sebenarnya; tanggal pengajuan dan jadwal awal tetap tersimpan.</p>
+  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#172841]/50 p-3 sm:p-5" onClick={close}>
+    <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="pickup-correction-title" tabIndex={-1} className="sip-panel max-h-[90dvh] w-full max-w-[800px] overflow-y-auto p-4 shadow-lg sm:p-6" onClick={e => e.stopPropagation()}>
+      <h2 id="pickup-correction-title" className="text-xl font-semibold text-[#172841] sm:text-2xl">Koreksi Pengambilan</h2>
+      <p className="sip-muted mt-1 text-sm">{loan.kode} · {loan.peminjam_nama}. Catat hasil serah terima yang sebenarnya.</p>
       <form onSubmit={submit} noValidate className="mt-4 space-y-4">
         {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
         <fieldset disabled={busy} className="space-y-4">
-          <label className="block text-sm font-medium">Kondisi sebenarnya<select value={hasil} onChange={e => setHasil(e.target.value as typeof hasil)} className={inputClass}>
+          <label className="block text-sm font-medium">Hasil pemeriksaan<select value={hasil} onChange={e => setHasil(e.target.value as typeof hasil)} className={inputClass}>
             <option value="belum_kembali">Sudah diambil, belum dikembalikan</option><option value="sudah_kembali">Sudah diambil dan sudah dikembalikan</option><option value="tidak_diambil">Tidak pernah diambil</option>
           </select></label>
-          {hasil !== 'tidak_diambil' && <label className="block text-sm font-medium">Tanggal pengambilan sebenarnya<input type="date" min={loan.tgl_mulai} max={today} value={pickup} onChange={e => setPickup(e.target.value)} className={inputClass} required /></label>}
+          {hasil !== 'tidak_diambil' && <label className="block text-sm font-medium">Tanggal pengambilan aktual<input type="date" min={loan.tgl_mulai} max={today} value={pickup} onChange={e => setPickup(e.target.value)} className={inputClass} required /></label>}
           {hasil === 'sudah_kembali' && <>
-            <label className="block text-sm font-medium">Tanggal pengembalian sebenarnya<input type="date" min={pickup || loan.tgl_mulai} max={today} value={returned} onChange={e => setReturned(e.target.value)} className={inputClass} required /></label>
+            <label className="block text-sm font-medium">Tanggal pengembalian aktual<input type="date" min={pickup || loan.tgl_mulai} max={today} value={returned} onChange={e => setReturned(e.target.value)} className={inputClass} required /></label>
             {currentLoan.items.map(item => (
-              <div key={item.barang_id} className="rounded-lg border p-3 space-y-2">
+              <div key={item.barang_id} className="space-y-2 rounded-lg border border-[#D9DFE7] bg-[#F0F3F8] p-3">
                 <ReturnConditionFields nama={item.barang_nama || item.barang_id} jumlah={item.jumlah} kerusakan={conditions[item.barang_id]}
                   onChange={value => setConditions(current => ({ ...current, [item.barang_id]: value }))} />
                 <label className="block text-sm">Catatan kondisi (opsional)
@@ -74,8 +74,8 @@ export default function PickupCorrectionDialog({ loan, onClose, onSaved }: { loa
           </>}
           <label className="block text-sm font-medium">Alasan koreksi (wajib)<textarea value={reason} onChange={e => setReason(e.target.value)} maxLength={2000} rows={3} className={inputClass} placeholder="Contoh: Barang sudah diserahkan, petugas lupa mencatat pengambilan." required /></label>
         </fieldset>
-        <p className="text-xs text-gray-600">{hasil === 'belum_kembali' ? 'Status menjadi Terlambat dan barang mengurangi stok fisik.' : hasil === 'sudah_kembali' ? 'Status menjadi Selesai. Kondisi rusak berat/hilang mengurangi total stok.' : 'Status menjadi Tidak Diambil; tidak ada barang yang diserahkan.'} Nama petugas dan waktu pencatatan disimpan otomatis.</p>
-        <div className="flex justify-end gap-2"><button type="button" disabled={busy} onClick={close} className="min-h-11 rounded-lg border px-4 text-sm">Batal</button><button disabled={busy} type="submit" className="min-h-11 rounded-lg bg-slate-700 px-4 text-sm font-medium text-white disabled:opacity-50">{busy ? 'Menyimpan…' : 'Simpan Koreksi'}</button></div>
+        <p className="rounded-lg bg-[#E8EFFD] p-3 text-sm text-[#172841]">{hasil === 'belum_kembali' ? 'Status menjadi Terlambat dan barang mengurangi stok fisik.' : hasil === 'sudah_kembali' ? 'Status menjadi Selesai. Kondisi rusak berat/hilang mengurangi total stok.' : 'Status menjadi Tidak Diambil; tidak ada barang yang diserahkan.'} Nama petugas dan waktu pencatatan disimpan otomatis.</p>
+        <div className="flex flex-wrap justify-end gap-2"><button type="button" disabled={busy} onClick={close} className="sip-button-secondary">Batal</button><button disabled={busy} type="submit" className="sip-button">{busy ? 'Menyimpan…' : 'Simpan Koreksi'}</button></div>
       </form>
     </div>
   </div>;

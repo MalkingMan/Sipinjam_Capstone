@@ -17,7 +17,7 @@ export default function StockAdjustmentForm({ loan, goods, onSaved }: {
   const eligibleItems = adjustment.items.filter(item => kind !== 'kurangi_jumlah' || item.tersedia > 0);
   const item = eligibleItems.find(item => item.barang_id === itemId) || eligibleItems[0];
   const substitutes = goods.filter(good => good.status === 'aktif' && !loan.items.some(row => row.barang_id === good.id));
-  const control = 'mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-base';
+  const control = 'mt-1 block min-h-11 w-full rounded-lg border border-[#D9DFE7] bg-white px-3 py-2 text-sm';
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -47,8 +47,8 @@ export default function StockAdjustmentForm({ loan, goods, onSaved }: {
     }
   }
 
-  return <details className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-slate-900">
-    <summary className="min-h-11 cursor-pointer content-center font-semibold">{adjustment.usulan ? 'Ubah usulan penyesuaian' : 'Catat usulan penyesuaian'}</summary>
+  return <details className="rounded-lg border border-[#D9DFE7] bg-[#F0F3F8] p-3 text-sm text-[#172841]">
+    <summary className="min-h-11 cursor-pointer content-center font-semibold text-[#214CB0]">{adjustment.usulan ? 'Ubah usulan penyesuaian' : 'Catat usulan penyesuaian'}</summary>
     <form onSubmit={submit} className="space-y-3">
       <fieldset disabled={busy} className="space-y-3">
         <label className="block">Pilihan penyesuaian
@@ -73,7 +73,7 @@ export default function StockAdjustmentForm({ loan, goods, onSaved }: {
             {substitutes.map(good => <option key={good.id} value={good.id}>{good.nama} ({good.kode})</option>)}
           </select>
         </label>}
-        {kind === 'jadwal_alternatif' && <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-1">
+        {kind === 'jadwal_alternatif' && <div className="grid gap-2 sm:grid-cols-2">
           <label className="block">Tanggal ambil<input required type="date" name="tgl_mulai" className={control} /></label>
           <label className="block">Jam ambil (WIB)<input required type="time" name="jam_ambil" className={control} /></label>
           <label className="block">Tanggal kembali<input required type="date" name="tgl_kembali_rencana" className={control} /></label>
@@ -85,7 +85,7 @@ export default function StockAdjustmentForm({ loan, goods, onSaved }: {
         </label>
       </fieldset>
       {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
-      <button type="submit" disabled={busy || !kind || (kind !== 'jadwal_alternatif' && !item)} className="min-h-11 rounded-lg bg-slate-700 px-3 font-medium text-white disabled:opacity-50">
+      <button type="submit" disabled={busy || !kind || (kind !== 'jadwal_alternatif' && !item)} className="sip-button">
         {busy ? 'Menyimpan…' : 'Kirim usulan ke peminjam'}
       </button>
     </form>

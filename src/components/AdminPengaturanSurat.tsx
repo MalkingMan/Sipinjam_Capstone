@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { getPengaturanSurat, savePengaturanSurat, PengaturanSurat } from '../data/db';
-import { Save, UploadCloud, Info, CheckCircle } from 'lucide-react';
+import { Save, UploadCloud, Info, CheckCircle, Printer } from 'lucide-react';
 import AdminOrganisasiCard from './AdminOrganisasiCard';
 import AdminPenanggungJawabCard from './AdminPenanggungJawabCard';
 
@@ -45,13 +45,13 @@ export default function AdminPengaturanSurat() {
   };
 
   return (
-    <div className="p-4 md:p-6 max-w-4xl mx-auto space-y-6 font-sans">
+    <div className="sip-page space-y-5">
 
       {/* Title */}
-      <div className="pb-4 border-b border-gray-200">
-        <h2 className="text-xl font-semibold text-gray-900">Pengaturan Template Surat</h2>
-        <p className="text-sm text-gray-500 mt-0.5">Konfigurasi standar output surat permohonan SIPINJAM.</p>
-      </div>
+      <header>
+        <h1 className="sip-title">Pengaturan surat</h1>
+        <p className="sip-muted mt-1">Sesuaikan informasi resmi untuk surat peminjaman.</p>
+      </header>
 
       {/* Success Alert */}
       {saveStatus && (
@@ -62,14 +62,15 @@ export default function AdminPengaturanSurat() {
         </div>
       )}
 
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-soft p-6 space-y-6">
+      <section className="sip-panel max-w-[820px] space-y-5 p-4 sm:p-6" aria-labelledby="letter-settings-title">
+        <h2 id="letter-settings-title" className="text-xl font-semibold sm:text-2xl">Data surat resmi</h2>
 
         {/* Logo Sekolah */}
         <div>
           <h3 className="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-3 pb-2 border-b border-gray-100">
             Identitas Sekolah
           </h3>
-          <div className="flex items-start gap-4">
+          <div className="flex flex-wrap items-start gap-4">
             <div className="w-24 h-24 border border-gray-200 rounded-lg bg-gray-50 flex items-center justify-center shrink-0 overflow-hidden">
               {settings.logo_sekolah ? (
                 <img src={settings.logo_sekolah} alt="Logo" className="w-full h-full object-contain" />
@@ -78,7 +79,7 @@ export default function AdminPengaturanSurat() {
               )}
             </div>
             <div>
-              <label htmlFor="logo_sekolah" className="bg-white border border-gray-200 hover:bg-gray-50 px-4 py-2 rounded-lg text-sm font-medium text-gray-700 cursor-pointer flex items-center gap-2 w-max transition">
+              <label htmlFor="logo_sekolah" className="sip-button-secondary">
                 <UploadCloud className="w-4 h-4" />
                 Upload Logo Baru
                 <input id="logo_sekolah" type="file" accept="image/jpeg,image/png,image/webp" onChange={handleLogoUpload} className="hidden" />
@@ -102,7 +103,7 @@ export default function AdminPengaturanSurat() {
                 name="waka_kesiswaan_nama"
                 value={settings.waka_kesiswaan_nama}
                 onChange={handleChange}
-                className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm text-gray-900 bg-gray-50 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+                className="min-h-11 w-full rounded-lg border border-[#D9DFE7] bg-white px-3 py-2 text-sm"
               />
             </div>
             <div>
@@ -113,7 +114,7 @@ export default function AdminPengaturanSurat() {
                 name="waka_kesiswaan_nip"
                 value={settings.waka_kesiswaan_nip}
                 onChange={handleChange}
-                className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm text-gray-900 bg-gray-50 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+                className="min-h-11 w-full rounded-lg border border-[#D9DFE7] bg-white px-3 py-2 text-sm"
               />
             </div>
           </div>
@@ -128,7 +129,7 @@ export default function AdminPengaturanSurat() {
                 name="waka_sarpras_nama"
                 value={settings.waka_sarpras_nama}
                 onChange={handleChange}
-                className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm text-gray-900 bg-gray-50 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+                className="min-h-11 w-full rounded-lg border border-[#D9DFE7] bg-white px-3 py-2 text-sm"
               />
             </div>
             <div>
@@ -139,7 +140,7 @@ export default function AdminPengaturanSurat() {
                 name="waka_sarpras_nip"
                 value={settings.waka_sarpras_nip}
                 onChange={handleChange}
-                className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm text-gray-900 bg-gray-50 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+                className="min-h-11 w-full rounded-lg border border-[#D9DFE7] bg-white px-3 py-2 text-sm"
               />
             </div>
           </div>
@@ -155,7 +156,7 @@ export default function AdminPengaturanSurat() {
                 name="surat_counter"
               value={settings.surat_counter}
               onChange={handleChange}
-              className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm text-gray-900 bg-gray-50 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="min-h-11 w-full rounded-lg border border-[#D9DFE7] bg-white px-3 py-2 text-sm"
             />
             <p className="text-xs text-gray-500 mt-1">Atur jika ingin memulai nomor surat dari angka tertentu.</p>
           </div>
@@ -167,21 +168,24 @@ export default function AdminPengaturanSurat() {
                 name="surat_tahun"
               value={settings.surat_tahun}
               onChange={handleChange}
-              className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm text-gray-900 bg-gray-50 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="min-h-11 w-full rounded-lg border border-[#D9DFE7] bg-white px-3 py-2 text-sm"
             />
             <p className="text-xs text-gray-500 mt-1">Contoh: 2026</p>
           </div>
         </div>
 
-        <div className="flex justify-end pt-4">
+        <div className="flex flex-wrap gap-2 pt-4">
           <button
-            onClick={handleSave} disabled={isSaving} className="bg-[#334155] hover:bg-[#1E293B] text-white font-medium text-sm px-6 py-2.5 rounded-lg flex items-center gap-2 transition active:scale-95 cursor-pointer"
+            onClick={handleSave} disabled={isSaving} className="sip-button"
           >
             <Save className="w-4 h-4" />
             {isSaving ? 'Menyimpan…' : 'Simpan Pengaturan'}
           </button>
+          <a href="#cetak_template" className="sip-button-secondary">
+            <Printer aria-hidden="true" className="size-4 shrink-0" /> Cetak template kosong
+          </a>
         </div>
-      </div>
+      </section>
       <AdminOrganisasiCard />
       <AdminPenanggungJawabCard />
     </div>

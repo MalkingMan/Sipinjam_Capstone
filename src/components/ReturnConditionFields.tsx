@@ -9,12 +9,17 @@ interface ReturnConditionFieldsProps {
 
 export default function ReturnConditionFields({ nama, jumlah, kerusakan = tanpaKerusakan, onChange }: ReturnConditionFieldsProps) {
   const counts = jumlahPengembalian(jumlah, kerusakan);
+  const inputClass = 'mt-1 min-h-11 w-full min-w-0 rounded-lg border border-[#D9DFE7] bg-white px-3 text-sm font-normal';
   return (
     <fieldset className="min-w-0 space-y-2">
-      <legend className="text-sm font-semibold text-gray-800">{nama} <span className="font-normal text-gray-500">×{jumlah} unit</span></legend>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <legend className="mb-1 text-sm font-semibold text-[#172841]">{nama} <span className="sip-muted block font-normal">Jumlah dipinjam · {jumlah} unit</span></legend>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-4">
+        <label className="text-sm font-medium text-[#172841]">
+          {kondisiLabels.baik}
+          <input readOnly value={counts?.baik ?? ''} className={inputClass} />
+        </label>
         {kondisiRusak.map(key => (
-          <label key={key} className="text-xs font-medium text-gray-700">
+          <label key={key} className="text-sm font-medium text-[#172841]">
             {kondisiLabels[key]}
             <input
               type="number"
@@ -24,14 +29,12 @@ export default function ReturnConditionFields({ nama, jumlah, kerusakan = tanpaK
               value={kerusakan[key]}
               onChange={event => onChange({ ...kerusakan, [key]: Number(event.target.value) })}
               aria-invalid={!counts}
-              className="mt-1 min-h-11 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm"
+              className={inputClass}
             />
           </label>
         ))}
       </div>
-      {counts
-        ? <p className="text-xs text-gray-600">Baik {counts.baik} unit. Rusak berat dan hilang mengurangi stok.</p>
-        : <p className="text-xs text-red-700" role="alert">Masukkan bilangan bulat dari 0 dengan total maksimal {jumlah} unit.</p>}
+      {!counts && <p className="text-sm text-red-700" role="alert">Masukkan bilangan bulat dari 0 dengan total maksimal {jumlah} unit.</p>}
     </fieldset>
   );
 }

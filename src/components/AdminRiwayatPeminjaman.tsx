@@ -5,7 +5,7 @@ import PickupProof from "./PickupProof";
  */
 
 import { useCallback, useMemo, useState } from 'react';
-import { History, Search, FileSpreadsheet, ClipboardList, X, User, CalendarDays, Boxes, ChevronRight } from 'lucide-react';
+import { History, Search, FileSpreadsheet, X, User, CalendarDays, Boxes, ChevronRight } from 'lucide-react';
 import { getBarang, getPeminjaman } from '../data/db';
 import { Peminjaman } from '../types';
 import { spreadsheetText } from '../csvSafety';
@@ -64,7 +64,8 @@ export default function AdminRiwayatPeminjaman() {
           .join(' ')
           .toLowerCase();
 
-        return [loan.kode, loan.peminjam_nama, loan.keperluan, itemSummary].some((value) => value.includes(normalizedSearch));
+        return [loan.kode, loan.peminjam_nama, loan.keperluan, loan.surat_nama_kegiatan, itemSummary]
+          .some(value => value?.toLowerCase().includes(normalizedSearch));
       })
       .sort((a, b) => new Date(b.tgl_pengajuan).getTime() - new Date(a.tgl_pengajuan).getTime());
   }, [allLoans, allBarang, searchTerm, statusFilter, proofFilter, fromDate, toDate, invalidRange]);
@@ -192,85 +193,69 @@ export default function AdminRiwayatPeminjaman() {
   };
 
   return (
-    <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-6 font-sans">
-      <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        <div>
-          <div className="flex items-center gap-2 text-[#334155]">
-            <History className="w-5 h-5" />
-            <h2 className="text-xl font-semibold text-gray-900">Riwayat Peminjaman Barang</h2>
-          </div>
-          <p className="text-sm text-gray-500 mt-1">Laporan lengkap seluruh peminjaman yang pernah diajukan dan diproses oleh Tata Usaha.</p>
-        </div>
+    <div className="sip-page space-y-5">
+      <header>
+        <h1 className="sip-title">Riwayat pinjam</h1>
+        <p className="sip-muted mt-1">Cari transaksi peminjaman dan buka kembali detailnya.</p>
+      </header>
 
-        <button
-          type="button"
-          onClick={handleExportExcel}
-          disabled={!historyLoans.length}
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#16A34A] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#15803D] cursor-pointer disabled:opacity-50"
-        >
-          <FileSpreadsheet className="w-4 h-4" />
-          Export ke Excel/CSV
-        </button>
-      </div>
-
-      <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-soft">
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div className="flex items-center gap-2 text-sm text-gray-500">
-            <ClipboardList className="w-4 h-4" />
-            <span role="status">{historyLoans.length} dari {allLoans.length} pengajuan</span>
-          </div>
-
-          <label className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600">
-            <Search className="w-4 h-4 text-gray-500" />
-            <input
-              type="search"
-              aria-label="Cari nama, barang, atau kode"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Cari nama, barang, atau kode..."
-              className="w-full bg-transparent outline-none placeholder:text-gray-500"
-            />
-          </label>
-        </div>
-
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+        <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
+          Cari transaksi
+          <span className="relative">
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#526179]" />
+            <input type="search" value={searchTerm} onChange={event => setSearchTerm(event.target.value)}
+              placeholder="Cari peminjam, kode, atau kegiatan" className="min-h-11 w-full rounded-lg border border-[#D9DFE7] bg-white py-2 pl-9 pr-3 font-normal" />
+          </span>
+        </label>
           <div className="text-sm font-medium text-slate-700">
             <label htmlFor="history-status">Status</label>
-            <select id="history-status" value={statusFilter} onChange={event => setStatusFilter(event.target.value)} className="mt-1 block min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3">
+            <select id="history-status" value={statusFilter} onChange={event => setStatusFilter(event.target.value)} className="mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-[#D9DFE7] bg-white font-normal px-3">
               <option value="">Semua status</option>
               {historyStatuses.map(status => <option key={status} value={status}>{getStatusLabel(status)}</option>)}
             </select>
           </div>
           <label className="text-sm font-medium text-slate-700">Status bukti pengambilan
             <select value={proofFilter} onChange={event => setProofFilter(event.target.value)}
-              className="mt-1 block min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3">
+              className="mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-[#D9DFE7] bg-white font-normal px-3">
               <option value="">Semua bukti</option>
               {Object.entries(proofStatuses).filter(([value]) => value).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
-          <label className="text-sm font-medium text-slate-700">Tanggal pengajuan dari
-            <input type="date" value={fromDate} max={toDate || undefined} onChange={event => setFromDate(event.target.value)} className="mt-1 block min-h-11 w-full rounded-lg border border-gray-300 px-3" />
+        <button type="button" onClick={handleExportExcel} disabled={!historyLoans.length} className="sip-button-secondary justify-self-start">
+          <FileSpreadsheet aria-hidden="true" className="size-4 shrink-0" /> Ekspor CSV
+        </button>
+      </div>
+
+      <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+          <label className="min-w-0 text-sm font-medium">Tanggal pengajuan dari
+            <input type="date" value={fromDate} max={toDate || undefined} onChange={event => setFromDate(event.target.value)} className="mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-[#D9DFE7] bg-white font-normal px-3" />
           </label>
-          <label className="text-sm font-medium text-slate-700">Tanggal pengajuan sampai
-            <input type="date" value={toDate} min={fromDate || undefined} onChange={event => setToDate(event.target.value)} className="mt-1 block min-h-11 w-full rounded-lg border border-gray-300 px-3" />
+          <label className="min-w-0 text-sm font-medium">Tanggal pengajuan sampai
+            <input type="date" value={toDate} min={fromDate || undefined} onChange={event => setToDate(event.target.value)} className="mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-[#D9DFE7] bg-white font-normal px-3" />
           </label>
           <button type="button" onClick={() => { setSearchTerm(''); setStatusFilter(''); setProofFilter(''); setFromDate(''); setToDate(''); }}
-            className="min-h-11 self-end rounded-lg border border-gray-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
+            className="sip-button-secondary justify-self-start">
             Reset filter
           </button>
         </div>
         {invalidRange && <p role="alert" className="mt-3 text-sm text-red-700">Tanggal akhir harus sama dengan atau setelah tanggal awal.</p>}
 
-        <div className="mt-4 overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200 text-sm">
-            <thead className="bg-gray-50">
+      <section className="sip-panel min-w-0 p-3.5 sm:p-5" aria-labelledby="history-list-title">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
+          <h2 id="history-list-title" className="text-xl font-semibold sm:text-2xl">Riwayat transaksi</h2>
+          <p role="status" className="sip-muted text-sm">{historyLoans.length} dari {allLoans.length} pengajuan</p>
+        </div>
+        <div className="overflow-x-auto" role="region" aria-label="Tabel riwayat transaksi" tabIndex={0}>
+          <table className="w-full min-w-[720px] text-sm">
+            <thead className="bg-[#F0F3F8] text-xs text-[#526179]">
               <tr>
-                <th className="px-3 py-3 text-left font-semibold text-gray-700">Tanggal</th>
-                <th className="px-3 py-3 text-left font-semibold text-gray-700">Nama Peminjam</th>
-                <th className="px-3 py-3 text-left font-semibold text-gray-700">Barang & Alat Dipinjam</th>
-                <th className="px-3 py-3 text-left font-semibold text-gray-700">Status</th>
-                <th className="px-3 py-3 text-left font-semibold text-gray-700">Bukti Pengambilan</th>
-                <th className="px-3 py-3 text-right font-semibold text-gray-700">Detail</th>
+                <th scope="col" className="rounded-l-md px-3 py-2.5 text-left">Kegiatan dan peminjam</th>
+                <th scope="col" className="px-3 py-2.5 text-left">Kode</th>
+                <th scope="col" className="px-3 py-2.5 text-left">Tanggal kembali</th>
+                <th scope="col" className="px-3 py-2.5 text-left">Status</th>
+                <th scope="col" className="px-3 py-2.5 text-left">Bukti pengambilan</th>
+                <th scope="col" className="rounded-r-md px-3 py-2.5 text-left">Tindakan</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 bg-white">
@@ -282,35 +267,27 @@ export default function AdminRiwayatPeminjaman() {
                 </tr>
               ) : (
                 historyLoans.map((loan) => (
-                  <tr
-                    key={loan.id}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(event) => {
-                      if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
-                        event.preventDefault();
-                        setSelectedLoan(loan);
-                      }
-                    }}
-                    onClick={() => setSelectedLoan(loan)}
-                    className="hover:bg-gray-50 cursor-pointer transition-colors"
-                  >
-                    <td className="px-3 py-3 whitespace-nowrap text-gray-700">{fmtTgl(loan.tgl_pengajuan)}</td>
-                    <td className="px-3 py-3 text-gray-700">
-                      <div className="font-medium">{loan.peminjam_nama}</div>
-                      <div className="text-xs text-gray-500">{loan.peminjam_kelas}</div>
+                  <tr key={loan.id}>
+                    <th scope="row" className="px-3 py-3 text-left font-normal">
+                      <p className="font-semibold">{loan.surat_nama_kegiatan || loan.keperluan}</p>
+                      <p className="sip-muted text-xs">{loan.peminjam_nama} · {loan.peminjam_kelas}</p>
+                      <p className="sip-muted text-xs">{getItemSummary(loan)}</p>
+                    </th>
+                    <td className="px-3 py-3">
+                      <p className="font-medium">{loan.kode}</p>
+                      <p className="sip-muted text-xs">Diajukan {fmtTgl(loan.tgl_pengajuan)}</p>
                     </td>
-                    <td className="px-3 py-3 text-gray-700">{getItemSummary(loan)}</td>
-                    <td className="px-3 py-3 whitespace-nowrap">
-                      <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${getStatusBadgeClass(loan.status)}`}>
+                    <td className="px-3 py-3">{fmtTgl(loan.tgl_kembali_aktual)}</td>
+                    <td className="px-3 py-3">
+                      <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ${getStatusBadgeClass(loan.status)}`}>
                         {getStatusLabel(loan.status)}
                       </span>
                     </td>
-                    <td className="px-3 py-3 text-xs text-slate-700">{proofStatuses[proofStatus(loan)]}</td>
-                    <td className="px-3 py-3 text-right">
-                      <span className="inline-flex items-center gap-1 text-xs font-medium text-[#334155]">
-                        Lihat <ChevronRight className="w-3.5 h-3.5" />
-                      </span>
+                    <td className="px-3 py-3 text-xs">{proofStatuses[proofStatus(loan)]}</td>
+                    <td className="px-3 py-2">
+                      <button type="button" onClick={() => setSelectedLoan(loan)} className="sip-button-link whitespace-nowrap !px-0">
+                        Lihat detail <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
+                      </button>
                     </td>
                   </tr>
                 ))
@@ -318,7 +295,7 @@ export default function AdminRiwayatPeminjaman() {
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
 
       {/* Detail Modal */}
       {selectedLoan && (
@@ -327,7 +304,7 @@ export default function AdminRiwayatPeminjaman() {
           onClick={closeHistoryDialog}
         >
           <div
-            ref={historyDialogRef} role="dialog" aria-modal="true" aria-labelledby="history-dialog-title" tabIndex={-1} className="bg-white rounded-2xl border border-gray-200 w-full max-w-lg overflow-hidden flex flex-col shadow-lg animate-scale-up max-h-[88vh]"
+            ref={historyDialogRef} role="dialog" aria-modal="true" aria-labelledby="history-dialog-title" tabIndex={-1} className="sip-panel flex max-h-[88dvh] w-full max-w-3xl flex-col overflow-hidden shadow-lg"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
@@ -336,7 +313,7 @@ export default function AdminRiwayatPeminjaman() {
                 <History className="w-4 h-4" />
                 <span id="history-dialog-title" className="font-semibold text-sm text-gray-900">Detail Riwayat Peminjaman</span>
               </div>
-              <button type="button" aria-label="Tutup detail riwayat" onClick={closeHistoryDialog} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-gray-700 transition cursor-pointer"
+              <button type="button" aria-label="Tutup detail riwayat" onClick={closeHistoryDialog} className="sip-button-secondary !px-3"
               >
                 <X className="w-4 h-4" />
               </button>

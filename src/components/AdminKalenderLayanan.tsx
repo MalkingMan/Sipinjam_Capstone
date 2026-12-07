@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, CalendarDays, Clock3, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, Check, Plus, Trash2 } from 'lucide-react';
 import { DEFAULT_SERVICE_CALENDAR, schoolClock, type ServiceCalendar, type ServiceHours } from '../../shared/loan-time.js';
 import { getAffectedServiceLoans, getServiceCalendar, updateServiceCalendar } from '../data/db';
 import { fmtTgl } from '../utils';
@@ -7,7 +7,7 @@ import { fmtTgl } from '../utils';
 const weekOrder = [1, 2, 3, 4, 5, 6, 0];
 const weekdays = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const defaultHours = DEFAULT_SERVICE_CALENDAR.weekly[0];
-const field = 'min-h-11 rounded-lg border border-gray-300 bg-white px-3 text-sm text-slate-900';
+const field = 'min-h-11 rounded-lg border border-[#D9DFE7] bg-white px-3 text-sm text-[#172841]';
 
 function HoursInputs({ hours, label, onChange }: { hours: ServiceHours; label: string; onChange: (hours: ServiceHours) => void }) {
   return <div className="grid grid-cols-2 gap-2">
@@ -65,13 +65,10 @@ export default function AdminKalenderLayanan() {
     }
   }
 
-  return <section className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-6">
-    <header className="flex items-start gap-3">
-      <div className="rounded-xl bg-slate-100 p-3 text-slate-700"><CalendarDays size={22} aria-hidden="true" /></div>
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Kalender Layanan TU</h1>
-        <p className="mt-1 text-sm text-slate-600">Atur jadwal pengambilan dan pengembalian barang. Jadwal khusus berlaku pada tanggal yang dipilih.</p>
-      </div>
+  return <section className="sip-page space-y-5">
+    <header>
+      <h1 className="sip-title">Kalender layanan</h1>
+      <p className="sip-muted mt-1">Atur hari, jam, dan tanggal khusus untuk pengambilan dan pengembalian.</p>
     </header>
 
     {affected.length > 0 && <section aria-labelledby="service-affected-title" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950 sm:p-5">
@@ -89,17 +86,17 @@ export default function AdminKalenderLayanan() {
 
     <form onSubmit={save} className="space-y-4">
       <fieldset disabled={busy || stale} className="grid items-start gap-4 md:grid-cols-2">
-        <section aria-labelledby="weekly-service-title" className="rounded-xl border border-gray-200 bg-white p-4 sm:p-5">
-          <h2 id="weekly-service-title" className="flex items-center gap-2 font-semibold text-slate-900"><Clock3 size={18} aria-hidden="true" /> Jam mingguan</h2>
+        <section aria-labelledby="weekly-service-title" className="sip-panel min-w-0 p-4 sm:p-5">
+          <h2 id="weekly-service-title" className="text-xl font-semibold">Jam mingguan</h2>
           <ul className="mt-3 divide-y divide-gray-100">
             {weekOrder.map(day => {
               const name = weekdays[day];
               const hours = draft.weekly[day];
-              return <li key={day} className="grid grid-cols-[minmax(4.25rem,1fr)_minmax(0,2fr)] items-center gap-2 py-2">
+              return <li key={day} className="grid items-center gap-2 py-3 sm:grid-cols-[minmax(4.25rem,1fr)_minmax(0,2fr)] md:grid-cols-1 lg:grid-cols-[minmax(4.25rem,1fr)_minmax(0,2fr)]">
                 <div>
                   <p className="font-medium text-sm text-slate-900">{name}</p>
                   <label className="mt-1 inline-flex min-h-8 cursor-pointer items-center gap-1.5 text-xs text-slate-700">
-                    <input type="checkbox" checked={Boolean(hours)} aria-label={`${name} buka`} onChange={e => editWeekday(day, e.target.checked ? defaultHours : null)} className="size-4 accent-slate-700" />
+                    <input type="checkbox" checked={Boolean(hours)} aria-label={`${name} buka`} onChange={e => editWeekday(day, e.target.checked ? defaultHours : null)} className="size-4 accent-[#214CB0]" />
                     {hours ? 'Buka' : 'Tutup'}
                   </label>
                 </div>
@@ -109,14 +106,14 @@ export default function AdminKalenderLayanan() {
           </ul>
         </section>
 
-        <section aria-labelledby="service-overrides-title" className="rounded-xl border border-gray-200 bg-white p-4 sm:p-5">
-          <h2 id="service-overrides-title" className="font-semibold text-slate-900">Jadwal khusus per tanggal</h2>
+        <section aria-labelledby="service-overrides-title" className="sip-panel min-w-0 p-4 sm:p-5">
+          <h2 id="service-overrides-title" className="text-xl font-semibold">Tanggal khusus</h2>
           <p className="mt-1 text-sm text-slate-600">Tambahkan hari libur atau tanggal dengan jam layanan berbeda.</p>
-          <div className="mt-4 flex items-end gap-2">
-            <label className="min-w-0 flex-1 text-xs text-slate-600">Tanggal
+          <div className="mt-4 flex flex-wrap items-end gap-2">
+            <label className="min-w-0 flex-1 basis-40 text-sm text-[#526179]">Tanggal
               <input type="date" value={newDate} min={schoolClock().date} onChange={e => setNewDate(e.target.value)} className={`${field} mt-1 block w-full`} />
             </label>
-            <button type="button" disabled={!newDate || newDate < schoolClock().date} onClick={addDate} className="flex min-h-11 items-center gap-1 rounded-lg border border-slate-300 px-2 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-45 sm:px-3">
+            <button type="button" disabled={!newDate || newDate < schoolClock().date} onClick={addDate} className="sip-button-secondary">
               <Plus size={16} aria-hidden="true" /> Tambah
             </button>
           </div>
@@ -129,7 +126,7 @@ export default function AdminKalenderLayanan() {
                     const overrides = { ...draft.overrides };
                     delete overrides[date];
                     edit({ ...draft, overrides });
-                  }} className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-600 hover:bg-red-50 hover:text-red-700"><Trash2 size={17} aria-hidden="true" /></button>
+                  }} className="grid size-11 shrink-0 place-items-center rounded-lg text-red-700 hover:bg-red-50"><Trash2 size={17} aria-hidden="true" /></button>
                 </div>
                 <select aria-label={`Jenis jadwal khusus ${fmtTgl(date)}`} value={hours ? 'custom' : 'closed'} onChange={e => editDate(date, e.target.value === 'custom' ? defaultHours : null)} className={`${field} w-full`}>
                   <option value="closed">Tutup sepanjang hari</option>
@@ -147,7 +144,8 @@ export default function AdminKalenderLayanan() {
         <button type="button" onClick={() => edit(current)} className="min-h-11 rounded-lg border border-amber-300 px-3">Muat pengaturan terbaru</button>
       </div>}
       <div className="flex justify-end">
-        <button type="submit" disabled={busy || stale || !dirty} className="min-h-11 rounded-lg bg-slate-700 px-4 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-45">
+        <button type="submit" disabled={busy || stale || !dirty} className="sip-button">
+          <Check aria-hidden="true" className="size-4 shrink-0" />
           {busy ? 'Menyimpan…' : 'Simpan kalender layanan'}
         </button>
       </div>

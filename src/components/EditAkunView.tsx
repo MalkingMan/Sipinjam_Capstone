@@ -51,7 +51,7 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
   const [passError, setPassError] = useState<string | null>(null);
   const [passSuccess, setPassSuccess] = useState(false);
 
-  const inputClass = 'w-full h-11 px-3 bg-gray-50 border border-gray-300 rounded-xl text-sm text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-slate-500/30 focus:border-slate-500 focus:bg-white transition-all';
+  const inputClass = 'min-h-11 w-full rounded-[7px] border border-[var(--sip-border)] bg-white px-3 text-base placeholder:text-[var(--sip-muted)]';
   const inputIconClass = 'w-full h-11 pl-9 pr-10 bg-gray-50 border border-gray-300 rounded-xl text-sm text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-slate-500/30 focus:border-slate-500 focus:bg-white transition-all';
   const labelClass = 'block text-xs font-medium text-gray-600 mb-1.5';
 
@@ -105,24 +105,24 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
   };
 
   return (
-    <div className="p-4 md:p-6 max-w-2xl mx-auto space-y-6 font-sans">
+    <div className="sip-page space-y-5" style={{ maxWidth: '720px' }}>
 
       {/* Page header */}
-      <div className="flex items-center gap-3 pb-4 border-b border-gray-200">
-        <button type="button" aria-label="Kembali" onClick={onBack} className="p-2 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-gray-700 transition cursor-pointer"
+      <div className="flex items-center gap-3">
+        <button type="button" aria-label="Kembali" onClick={onBack} className="sip-button-secondary min-w-11"
         >
           <ArrowLeft className="w-4 h-4" />
         </button>
         <div>
-          <h2 className="text-lg font-semibold text-gray-900">Edit Profil Akun</h2>
-          <p className="text-xs text-gray-500 mt-0.5">Perbarui informasi dan keamanan akun Anda</p>
+          <h1 className="sip-title">Profil saya</h1>
+          <p className="sip-muted mt-1 text-sm">Kelola data akun dan kata sandi.</p>
         </div>
       </div>
 
       {/* Profil ringkas — read only */}
-      <div className="bg-white border border-gray-200 rounded-2xl p-4 flex items-center gap-4 shadow-soft">
-        <div className="w-12 h-12 bg-slate-700 rounded-xl flex items-center justify-center shrink-0">
-          <ShieldCheck className="w-6 h-6 text-white" />
+      <div className="sip-panel flex items-center gap-4 p-4">
+        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-brand-100">
+          <ShieldCheck className="h-6 w-6 text-brand-600" />
         </div>
         <div className="flex-1 min-w-0">
           <p className="font-semibold text-gray-900 truncate">{currentUser.nama}</p>
@@ -134,7 +134,7 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
       </div>
 
       {/* ── Informasi Akun ── */}
-      <div className="bg-white border border-gray-200 rounded-2xl shadow-soft overflow-hidden">
+      <div className="sip-panel">
         <div className="px-5 py-3.5 border-b border-gray-100 flex items-center gap-2">
           <User className="w-4 h-4 text-gray-500" />
           <span className="text-sm font-semibold text-gray-800">Informasi Akun</span>
@@ -225,7 +225,7 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
             <button
               type="submit"
               disabled={infoLoading}
-              className="w-full h-11 bg-slate-700 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl transition flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+              className="sip-button w-full"
             >
               {infoLoading
                 ? <><span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" /> Menyimpan...</>
@@ -236,7 +236,7 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
       </div>
 
       {/* ── Ganti Password ── */}
-      <div className="bg-white border border-gray-200 rounded-2xl shadow-soft overflow-hidden">
+      <div className="sip-panel">
         <div className="px-5 py-3.5 border-b border-gray-100 flex items-center gap-2">
           <Key className="w-4 h-4 text-gray-500" />
           <span className="text-sm font-semibold text-gray-800">Ganti Password</span>
@@ -329,7 +329,7 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
             <button
               type="submit"
               disabled={passLoading}
-              className="w-full h-11 bg-slate-700 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl transition flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+              className="sip-button w-full"
             >
               {passLoading
                 ? <><span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" /> Memperbarui...</>
