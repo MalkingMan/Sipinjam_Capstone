@@ -31,8 +31,8 @@ export default function ConfirmDialog({ isOpen, title, description, confirmLabel
             <p id="confirm-dialog-description" className="mt-1 text-xs leading-relaxed text-gray-600">{description}</p>
           </div>
         </div>
-        <div className="mt-5 flex justify-end gap-2">
-          {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+        {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
           <button type="button" disabled={busy} onClick={closeDialog} className="min-h-11 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Batal</button>
           <button disabled={busy} onClick={async () => { if (inFlight.current) return; inFlight.current = true; setBusy(true); try { await onConfirm(); } finally { inFlight.current = false; setBusy(false); } }} className={`min-h-11 rounded-lg px-4 py-2 text-sm font-medium text-white ${destructive ? 'bg-red-600 hover:bg-red-700' : 'bg-[#334155] hover:bg-[#1E293B]'}`}>{busy ? 'Menyimpan…' : confirmLabel}</button>
         </div>

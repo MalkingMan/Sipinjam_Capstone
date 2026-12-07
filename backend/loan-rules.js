@@ -1,4 +1,4 @@
-import { loanTimeError } from '../shared/loan-time.js';
+import { DEFAULT_SERVICE_CALENDAR, loanDays, loanTimeError, reservationPeak, scheduleError, schoolClock } from '../shared/loan-time.js';
 export const reserving = ['menunggu_surat', 'menunggu_verifikasi', 'menunggu', 'disetujui', 'dipinjam', 'terlambat'];
 export const pending = ['menunggu_surat', 'menunggu_verifikasi', 'menunggu'];
 export const ekstrakurikuler = ['Pramuka', 'Bola Basket', 'Bola Voli', 'Tata Boga', 'Seni Tari', 'Karate', 'Pecinta Alam', 'PMR', 'Paduan Suara', 'Futsal', 'English Conversation'];
@@ -14,26 +14,13 @@ export function physicalAvailable(barang, loans) {
   return Math.max(0, Number(barang.stok_total) - out);
 }
 export function peakReserved(id, start, end, loans, ignoreId, currentDate = today()) {
-  const events = new Map();
-  for (const loan of loans) {
-    if (loan.id === ignoreId || !reserving.includes(loan.status)) continue;
-    const overdue = ['dipinjam', 'terlambat'].includes(loan.status) && loan.tgl_kembali_rencana < currentDate;
-    const a = loan.tgl_mulai > start ? loan.tgl_mulai : start;
-    const b = overdue || loan.tgl_kembali_rencana > end ? end : loan.tgl_kembali_rencana;
-    if (a > b) continue;
-    const qty = loan.items.filter(i => i.barang_id === id).reduce((sum, i) => sum + Number(i.jumlah), 0);
-    events.set(a, (events.get(a) || 0) + qty);
-    const next = new Date(b + 'T12:00:00Z'); next.setUTCDate(next.getUTCDate() + 1);
-    const after = next.toISOString().slice(0, 10);
-    events.set(after, (events.get(after) || 0) - qty);
-  }
-  let running = 0, peak = 0;
-  for (const date of [...events.keys()].sort()) { running += events.get(date); peak = Math.max(peak, running); }
-  return peak;
+  return reservationPeak(id, { tgl_mulai: start, tgl_kembali_rencana: end }, loans, ignoreId, currentDate);
 }
-export function validateRequest(b, user, now = new Date(), allowedExtras = ekstrakurikuler) {
-  if (!validDate(b.tgl_mulai) || !validDate(b.tgl_kembali_rencana) || b.tgl_mulai < today() || b.tgl_kembali_rencana < b.tgl_mulai) fail('Periode peminjaman tidak valid.');
-  const timeError = loanTimeError(b.tgl_mulai, b.surat_waktu_mulai, b.surat_waktu_selesai, now);
+export function validateRequest(b, user, now = new Date(), allowedExtras = ekstrakurikuler, calendar = DEFAULT_SERVICE_CALENDAR) {
+  if (!validDate(b.tgl_mulai) || !validDate(b.tgl_kembali_rencana) || b.tgl_mulai < schoolClock(now).date || b.tgl_kembali_rencana < b.tgl_mulai) fail('Periode peminjaman tidak valid.');
+  const timeError = b.jam_ambil != null || b.jam_kembali != null
+    ? scheduleError(b, now, calendar)
+    : loanTimeError(b.tgl_mulai, b.surat_waktu_mulai, b.surat_waktu_selesai, now, calendar, b.tgl_kembali_rencana);
   if (timeError) fail(timeError);
   if (!['osis', 'ekskul', 'kelas'].includes(b.kategori_kegiatan)) fail('Kategori kegiatan tidak valid.');
   if (b.kategori_kegiatan === 'ekskul' && !allowedExtras.includes(b.ekstra_nama)) fail('Pilih ekstrakurikuler yang tersedia.');
@@ -44,12 +31,13 @@ export function validateRequest(b, user, now = new Date(), allowedExtras = ekstr
     if (typeof i.barang_id !== 'string' || !Number.isSafeInteger(i.jumlah) || i.jumlah < 1 || ids.has(i.barang_id)) fail('Jumlah atau daftar barang tidak valid.');
     ids.add(i.barang_id);
   }
-  if ((Date.parse(b.tgl_kembali_rencana) - Date.parse(b.tgl_mulai)) / 86400000 + 1 > 7 && b.persetujuan_pembina !== true) fail('Konfirmasi persetujuan pembina untuk peminjaman lebih dari tujuh hari.');
+  if (loanDays(b.tgl_mulai, b.tgl_kembali_rencana) > 7 && b.persetujuan_pembina !== true) fail('Konfirmasi persetujuan pembina untuk peminjaman lebih dari tujuh hari.');
   {
     for (const f of ['surat_nama_kegiatan', 'surat_tempat', 'surat_ketua_panitia']) {
       if (typeof b[f] !== 'string' || !b[f].trim() || b[f].length > (f === 'surat_nis_ketua' ? 50 : f === 'surat_ketua_panitia' ? 100 : 200)) fail('Data surat belum lengkap atau terlalu panjang.');
     }
     if (!validDate(b.surat_tanggal_kegiatan) || b.surat_tanggal_kegiatan < b.tgl_mulai || b.surat_tanggal_kegiatan > b.tgl_kembali_rencana) fail('Tanggal kegiatan harus berada dalam periode peminjaman.');
+    if (b.kategori_kegiatan === 'osis') return;
     const identityType = b.surat_identitas_jenis || (user.role === 'guru' ? 'nip' : 'nis');
     if (!['nis','nip','lainnya'].includes(identityType)) fail('Jenis identitas penanggung jawab tidak valid.');
     const identity = b.surat_nis_ketua;

@@ -1,3 +1,4 @@
+import PickupProof from "./PickupProof";
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -7,15 +8,39 @@ import { useCallback, useMemo, useState } from 'react';
 import { History, Search, FileSpreadsheet, ClipboardList, X, User, CalendarDays, Boxes, ChevronRight } from 'lucide-react';
 import { getBarang, getPeminjaman } from '../data/db';
 import { Peminjaman } from '../types';
+import { spreadsheetText } from '../csvSafety';
 import { fmtTgl } from '../utils';
 import { getLocalDateString } from '../dateAvailability';
 import { useAccessibleDialog } from '../useAccessibleDialog';
 import PickupCorrectionRecord from './PickupCorrectionRecord';
+import { labelKondisiKembali } from '../returnConditions';
+import { canUploadPickupProof } from '../../shared/loan-time.js';
+
+const historyStatuses = ['menunggu_surat', 'menunggu_verifikasi', 'disetujui', 'dipinjam', 'selesai', 'terlambat', 'ditolak', 'dibatalkan', 'kedaluwarsa', 'tidak_diambil'] as const;
+const proofStatuses = {
+  '': '—',
+  belum_diunggah: 'Belum diunggah',
+  menunggu_konfirmasi: 'Menunggu konfirmasi pengambilan',
+  menunggu_verifikasi: 'Menunggu pemeriksaan TU',
+  perlu_perbaikan: 'Perlu perbaikan',
+  terverifikasi: 'Terverifikasi dan diarsipkan',
+};
+
+function proofStatus(loan: Peminjaman): keyof typeof proofStatuses {
+  const pickedUp = canUploadPickupProof(loan);
+  if (loan.bukti_pengambilan) return pickedUp ? loan.verifikasi_bukti?.status ?? 'menunggu_verifikasi' : 'menunggu_konfirmasi';
+  return pickedUp ? 'belum_diunggah' : '';
+}
 
 export default function AdminRiwayatPeminjaman() {
   const allLoans = getPeminjaman();
   const allBarang = getBarang();
   const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [proofFilter, setProofFilter] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const invalidRange = Boolean(fromDate && toDate && fromDate > toDate);
   const [selectedLoan, setSelectedLoan] = useState<Peminjaman | null>(null);
   const closeHistoryDialog = useCallback(() => setSelectedLoan(null), []);
   const historyDialogRef = useAccessibleDialog<HTMLDivElement>(Boolean(selectedLoan), closeHistoryDialog);
@@ -25,6 +50,10 @@ export default function AdminRiwayatPeminjaman() {
 
     return [...allLoans]
       .filter((loan) => {
+        const status = loan.status === 'menunggu' ? 'menunggu_verifikasi' : loan.status;
+        const date = loan.tgl_pengajuan.slice(0, 10);
+        if (invalidRange || (statusFilter && status !== statusFilter) || (fromDate && date < fromDate) || (toDate && date > toDate)) return false;
+        if (proofFilter && proofStatus(loan) !== proofFilter) return false;
         if (!normalizedSearch) return true;
 
         const itemSummary = loan.items
@@ -38,7 +67,7 @@ export default function AdminRiwayatPeminjaman() {
         return [loan.kode, loan.peminjam_nama, loan.keperluan, itemSummary].some((value) => value.includes(normalizedSearch));
       })
       .sort((a, b) => new Date(b.tgl_pengajuan).getTime() - new Date(a.tgl_pengajuan).getTime());
-  }, [allLoans, allBarang, searchTerm]);
+  }, [allLoans, allBarang, searchTerm, statusFilter, proofFilter, fromDate, toDate, invalidRange]);
 
   const getStatusLabel = (status: Peminjaman['status']) => {
     switch (status) {
@@ -60,6 +89,8 @@ export default function AdminRiwayatPeminjaman() {
         return 'Ditolak';
       case 'dibatalkan':
         return 'Dibatalkan Peminjam';
+      case 'kedaluwarsa':
+        return 'Kedaluwarsa';
       case 'tidak_diambil':
         return 'Tidak Diambil';
       default:
@@ -103,21 +134,6 @@ export default function AdminRiwayatPeminjaman() {
     }
   };
 
-  const getKondisiLabel = (kondisi?: string) => {
-    switch (kondisi) {
-      case 'baik':
-        return 'Baik';
-      case 'rusak_ringan':
-        return 'Rusak Ringan';
-      case 'rusak_berat':
-        return 'Rusak Berat';
-      case 'hilang':
-        return 'Hilang';
-      default:
-        return null;
-    }
-  };
-
   const getItemSummary = (loan: Peminjaman) =>
     loan.items
       .map((item) => {
@@ -155,7 +171,7 @@ export default function AdminRiwayatPeminjaman() {
     ];
 
     const escapeCsvValue = (value: string | number) => {
-      const stringValue = String(value ?? '');
+      const stringValue = spreadsheetText(value);
       if (stringValue.includes(',') || stringValue.includes('"') || stringValue.includes('\n')) {
         return `"${stringValue.replace(/"/g, '""')}"`;
       }
@@ -189,7 +205,8 @@ export default function AdminRiwayatPeminjaman() {
         <button
           type="button"
           onClick={handleExportExcel}
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#16A34A] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#15803D] cursor-pointer"
+          disabled={!historyLoans.length}
+          className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#16A34A] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#15803D] cursor-pointer disabled:opacity-50"
         >
           <FileSpreadsheet className="w-4 h-4" />
           Export ke Excel/CSV
@@ -200,13 +217,14 @@ export default function AdminRiwayatPeminjaman() {
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-2 text-sm text-gray-500">
             <ClipboardList className="w-4 h-4" />
-            <span>{historyLoans.length} riwayat peminjaman terdaftar</span>
+            <span role="status">{historyLoans.length} dari {allLoans.length} pengajuan</span>
           </div>
 
           <label className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600">
             <Search className="w-4 h-4 text-gray-500" />
             <input
-              type="text"
+              type="search"
+              aria-label="Cari nama, barang, atau kode"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Cari nama, barang, atau kode..."
@@ -214,6 +232,34 @@ export default function AdminRiwayatPeminjaman() {
             />
           </label>
         </div>
+
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="text-sm font-medium text-slate-700">
+            <label htmlFor="history-status">Status</label>
+            <select id="history-status" value={statusFilter} onChange={event => setStatusFilter(event.target.value)} className="mt-1 block min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3">
+              <option value="">Semua status</option>
+              {historyStatuses.map(status => <option key={status} value={status}>{getStatusLabel(status)}</option>)}
+            </select>
+          </div>
+          <label className="text-sm font-medium text-slate-700">Status bukti pengambilan
+            <select value={proofFilter} onChange={event => setProofFilter(event.target.value)}
+              className="mt-1 block min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3">
+              <option value="">Semua bukti</option>
+              {Object.entries(proofStatuses).filter(([value]) => value).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label className="text-sm font-medium text-slate-700">Tanggal pengajuan dari
+            <input type="date" value={fromDate} max={toDate || undefined} onChange={event => setFromDate(event.target.value)} className="mt-1 block min-h-11 w-full rounded-lg border border-gray-300 px-3" />
+          </label>
+          <label className="text-sm font-medium text-slate-700">Tanggal pengajuan sampai
+            <input type="date" value={toDate} min={fromDate || undefined} onChange={event => setToDate(event.target.value)} className="mt-1 block min-h-11 w-full rounded-lg border border-gray-300 px-3" />
+          </label>
+          <button type="button" onClick={() => { setSearchTerm(''); setStatusFilter(''); setProofFilter(''); setFromDate(''); setToDate(''); }}
+            className="min-h-11 self-end rounded-lg border border-gray-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
+            Reset filter
+          </button>
+        </div>
+        {invalidRange && <p role="alert" className="mt-3 text-sm text-red-700">Tanggal akhir harus sama dengan atau setelah tanggal awal.</p>}
 
         <div className="mt-4 overflow-x-auto">
           <table className="min-w-full divide-y divide-gray-200 text-sm">
@@ -223,13 +269,14 @@ export default function AdminRiwayatPeminjaman() {
                 <th className="px-3 py-3 text-left font-semibold text-gray-700">Nama Peminjam</th>
                 <th className="px-3 py-3 text-left font-semibold text-gray-700">Barang & Alat Dipinjam</th>
                 <th className="px-3 py-3 text-left font-semibold text-gray-700">Status</th>
+                <th className="px-3 py-3 text-left font-semibold text-gray-700">Bukti Pengambilan</th>
                 <th className="px-3 py-3 text-right font-semibold text-gray-700">Detail</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 bg-white">
               {historyLoans.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-3 py-8 text-center text-sm text-gray-500">
+                  <td colSpan={6} className="px-3 py-8 text-center text-sm text-gray-500">
                     Tidak ada riwayat peminjaman yang cocok dengan pencarian.
                   </td>
                 </tr>
@@ -259,6 +306,7 @@ export default function AdminRiwayatPeminjaman() {
                         {getStatusLabel(loan.status)}
                       </span>
                     </td>
+                    <td className="px-3 py-3 text-xs text-slate-700">{proofStatuses[proofStatus(loan)]}</td>
                     <td className="px-3 py-3 text-right">
                       <span className="inline-flex items-center gap-1 text-xs font-medium text-[#334155]">
                         Lihat <ChevronRight className="w-3.5 h-3.5" />
@@ -331,7 +379,7 @@ export default function AdminRiwayatPeminjaman() {
                 </span>
                 {selectedLoan.items.map((it, idx) => {
                   const match = allBarang.find((b) => b.id === it.barang_id);
-                  const kondisi = getKondisiLabel(it.kondisi_kembali);
+                  const kondisi = labelKondisiKembali(it);
                   return (
                     <div key={idx} className="flex justify-between items-center p-2.5 rounded-lg bg-gray-50 border border-gray-100">
                       <div>
@@ -369,6 +417,7 @@ export default function AdminRiwayatPeminjaman() {
                 </div>
               </div>
 
+              <PickupProof loan={selectedLoan} reviewable />
               <PickupCorrectionRecord loan={selectedLoan} />
               {/* Notes */}
               {selectedLoan.catatan_peminjam && (

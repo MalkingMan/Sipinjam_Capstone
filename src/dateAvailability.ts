@@ -1,4 +1,34 @@
+import { DEFAULT_SERVICE_CALENDAR, reservationPeak, schoolClock, serviceIssue, serviceTimeOptions, type ServiceCalendar } from '../shared/loan-time.js';
 import { Barang, Peminjaman } from './types';
+
+export interface LoanSchedule {
+  tglMulai: string;
+  tglKembali: string;
+  jamAmbil: string;
+  jamKembali: string;
+}
+
+export type ScheduleAvailability = (barang: Barang) => number | null;
+
+export function suggestPickupTime(date: string, now = new Date(), calendar = DEFAULT_SERVICE_CALENDAR): string {
+  const clock = schoolClock(now);
+  if (!date || date < clock.date) return '';
+  const serviceTimes = serviceTimeOptions(calendar, date, 'pickup');
+  if (date === clock.date) return serviceTimes.find(time => time > clock.time) ?? '';
+  return serviceTimes.includes(clock.time) ? clock.time : serviceTimes[0] ?? '';
+}
+
+export function getLoanScheduleError(schedule: LoanSchedule, now = new Date(), calendar: ServiceCalendar = DEFAULT_SERVICE_CALENDAR): string | null {
+  const { tglMulai, tglKembali, jamAmbil, jamKembali } = schedule;
+  if (!tglMulai || !tglKembali || !jamAmbil || !jamKembali) return 'Lengkapi tanggal dan jam pengambilan serta pengembalian.';
+  const serviceError = serviceIssue(calendar, tglMulai, jamAmbil, 'pickup') || serviceIssue(calendar, tglKembali, jamKembali, 'return');
+  if (serviceError) return serviceError;
+  const clock = schoolClock(now);
+  const pickup = `${tglMulai}T${jamAmbil}`;
+  if (pickup <= `${clock.date}T${clock.time}`) return 'Pilih tanggal dan jam pengambilan yang belum lewat.';
+  if (`${tglKembali}T${jamKembali}` <= pickup) return 'Jadwal pengembalian harus setelah jadwal pengambilan.';
+  return null;
+}
 
 /** Tanggal lokal, agar WIB tidak mundur sehari seperti saat memakai toISOString(). */
 export function getLocalDateString(date = new Date()): string {
@@ -12,28 +42,13 @@ export function dateRangesOverlap(startA: string, endA: string, startB: string, 
 }
 
 /** Jumlah unit barang yang telah dialokasikan pada rentang tanggal tertentu. */
-export function getReservedQuantityForPeriod(barangId: string, startDate: string, endDate: string, loans: Peminjaman[], ignoreLoanId?: string): number {
-  const events = new Map<string, number>();
-  for (const loan of loans) {
-    if (loan.id === ignoreLoanId || !RESERVING_LOAN_STATUSES.includes(loan.status)) continue;
-    const overdue = ['dipinjam', 'terlambat'].includes(loan.status) && loan.tgl_kembali_rencana < getLocalDateString();
-    const start = loan.tgl_mulai > startDate ? loan.tgl_mulai : startDate;
-    const end = overdue || loan.tgl_kembali_rencana > endDate ? endDate : loan.tgl_kembali_rencana;
-    if (start > end) continue;
-    const quantity = loan.items.filter(i => i.barang_id === barangId).reduce((sum, i) => sum + i.jumlah, 0);
-    events.set(start, (events.get(start) || 0) + quantity);
-    const next = new Date(end + 'T12:00:00Z'); next.setUTCDate(next.getUTCDate() + 1);
-    const after = next.toISOString().slice(0, 10);
-    events.set(after, (events.get(after) || 0) - quantity);
-  }
-  let running = 0, peak = 0;
-  for (const day of [...events.keys()].sort()) { running += events.get(day) || 0; peak = Math.max(peak, running); }
-  return peak;
+export function getReservedQuantityForPeriod(barangId: string, startDate: string, endDate: string, loans: Peminjaman[], ignoreLoanId?: string, startTime?: string, endTime?: string): number {
+  return reservationPeak(barangId, { tgl_mulai: startDate, tgl_kembali_rencana: endDate, jam_ambil: startTime, jam_kembali: endTime }, loans, ignoreLoanId);
 }
 
-export function getAvailableQuantityForPeriod(barang: Barang, startDate: string, endDate: string, loans: Peminjaman[]): number {
+export function getAvailableQuantityForPeriod(barang: Barang, startDate: string, endDate: string, loans: Peminjaman[], ignoreLoanId?: string, startTime?: string, endTime?: string): number {
   if (barang.status !== 'aktif') return 0;
-  return Math.max(0, barang.stok_total - getReservedQuantityForPeriod(barang.id, startDate, endDate, loans));
+  return Math.max(0, barang.stok_total - getReservedQuantityForPeriod(barang.id, startDate, endDate, loans, ignoreLoanId, startTime, endTime));
 }
 
 /** Batas aman stok total: jumlah terbesar yang dialokasikan bersamaan. */

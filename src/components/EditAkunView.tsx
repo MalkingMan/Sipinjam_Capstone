@@ -68,7 +68,7 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
 
     setInfoLoading(true);
     try {
-      const res = await apiUpdateProfile(currentUser.id, { nama: nama.trim(), email: email.trim() || undefined, kelas_jabatan: kelas.trim(), organisasi: organisasi.trim() || undefined });
+      const res = await apiUpdateProfile(currentUser.id, { nama: nama.trim(), email: email.trim(), kelas_jabatan: kelas.trim(), organisasi: organisasi.trim() });
       const updatedUser: UserType = { ...currentUser, ...(res.user as Partial<UserType>) };
       applyUpdate(updatedUser);
       setInfoSuccess(true);
@@ -166,12 +166,13 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
             />
           </div>
 
+          <p id="official-identity-hint" className="text-sm text-gray-600">Nama dan kelas/jabatan mengikuti data resmi sekolah. Hubungi TU untuk koreksi.</p>
           {/* Nama */}
           <div>
             <label htmlFor="edit_nama" className={labelClass}>Nama Lengkap <span className="text-red-500">*</span></label>
             <input
               type="text"
-              id="edit_nama"
+              id="edit_nama" readOnly aria-describedby="official-identity-hint"
               value={nama}
               onChange={(e) => { setNama(e.target.value); setInfoSuccess(false); }}
               placeholder="Nama lengkap"
@@ -186,7 +187,7 @@ export default function EditAkunView({ currentUser, onBack, onUserUpdate }: Edit
               <label htmlFor="edit_kelas" className={labelClass}>Kelas / Jabatan <span className="text-red-500">*</span></label>
               <input
                 type="text"
-                id="edit_kelas"
+                id="edit_kelas" readOnly
               value={kelas}
                 onChange={(e) => { setKelas(e.target.value); setInfoSuccess(false); }}
                 placeholder={currentUser.role === 'guru' ? 'Contoh: Guru Biologi' : 'Contoh: XI IPS 1'}

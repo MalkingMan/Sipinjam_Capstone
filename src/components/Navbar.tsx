@@ -4,7 +4,7 @@
  */
 
 import { User, UserRole } from '../types';
-import { LogOut, LayoutDashboard, Boxes, ClipboardList, Info, Database, ShoppingBag, History, UserCog } from 'lucide-react';
+import { LogOut, LayoutDashboard, Boxes, ClipboardList, Info, Database, ShoppingBag, History, UserCog, CalendarDays } from 'lucide-react';
 
 const schoolLogoUrl = new URL('../../Logo.png', import.meta.url).href;
 
@@ -33,11 +33,12 @@ export default function Navbar({ currentUser, activeTab, setActiveTab, onLogout,
   ];
 
   const adminNav: NavItem[] = [
+    { key: 'admin_accounts', label: 'Kelola Akun', shortLabel: 'Akun', icon: UserCog, isActive: t => t === 'admin_accounts' },
     { key: 'dashboard', label: 'Dashboard TU', shortLabel: 'Dashboard', icon: LayoutDashboard, isActive: (t) => t === 'dashboard' },
-    { key: 'katalog', label: 'Pratinjau Katalog', shortLabel: 'Katalog', icon: Boxes, isActive: (t) => t === 'katalog' },
     { key: 'admin_inventaris', label: 'Kelola Inventaris', shortLabel: 'Inventaris', icon: Database, isActive: (t) => t === 'admin_inventaris' },
     { key: 'admin_riwayat', label: 'Riwayat Pinjam', shortLabel: 'Riwayat', icon: History, isActive: (t) => t === 'admin_riwayat' },
     { key: 'admin_pengaturan', label: 'Pengaturan Surat', shortLabel: 'Surat', icon: Info, isActive: (t) => t === 'admin_pengaturan' },
+    { key: 'admin_kalender_layanan', label: 'Kalender Layanan', shortLabel: 'Kalender', icon: CalendarDays, isActive: t => t === 'admin_kalender_layanan' },
   ];
 
   const navItems = currentUser.role === 'admin' ? adminNav : peminjamNav;
@@ -75,7 +76,7 @@ export default function Navbar({ currentUser, activeTab, setActiveTab, onLogout,
           </button>
 
           {/* Desktop Nav */}
-          <div className="hidden md:flex items-center gap-1">
+          <div className={`hidden ${currentUser.role === 'admin' ? 'lg:flex' : 'md:flex'} items-center gap-1`}>
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = item.isActive(activeTab);
@@ -89,7 +90,8 @@ export default function Navbar({ currentUser, activeTab, setActiveTab, onLogout,
                   }`}
                 >
                   <Icon aria-hidden="true" className="w-4 h-4" />
-                  <span>{item.label}</span>
+                  <span className={currentUser.role === 'admin' ? 'hidden xl:inline' : ''}>{item.label}</span>
+                  {currentUser.role === 'admin' && <span className="xl:hidden">{item.shortLabel}</span>}
                 </button>
               );
             })}
@@ -144,7 +146,7 @@ export default function Navbar({ currentUser, activeTab, setActiveTab, onLogout,
       </div>
 
       {/* Mobile Bottom Bar */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 flex justify-around py-1 z-50">
+      <div className={`${currentUser.role === 'admin' ? 'lg:hidden' : 'md:hidden'} fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 flex justify-around py-1 z-50`}>
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = item.isActive(activeTab);

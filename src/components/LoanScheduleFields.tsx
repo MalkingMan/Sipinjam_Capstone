@@ -1,0 +1,57 @@
+import { schoolClock, serviceHours, serviceTimeOptions } from '../../shared/loan-time.js';
+import { suggestPickupTime, type LoanSchedule } from '../dateAvailability';
+import { getServiceCalendar } from '../data/db';
+import LoanDateInput from './LoanDateInput';
+import SchoolTimePicker from './SchoolTimePicker';
+
+export default function LoanScheduleFields({ schedule, onChange, idPrefix = '' }: {
+  schedule: LoanSchedule;
+  onChange: (schedule: LoanSchedule) => void;
+  idPrefix?: string;
+}) {
+  const now = new Date();
+  const clock = schoolClock(now);
+  const calendar = getServiceCalendar();
+  const minDate = clock.date;
+  const { tglMulai, tglKembali, jamAmbil, jamKembali } = schedule;
+  const pickupOptions = (date: string) => serviceTimeOptions(calendar, date, 'pickup')
+    .filter(time => date >= minDate && (date !== clock.date || time > clock.time));
+  const returnOptions = (date: string, start = tglMulai, pickup = jamAmbil) => serviceTimeOptions(calendar, date, 'return')
+    .filter(time => date > start || (date === start && time > pickup));
+  const pickupTimes = pickupOptions(tglMulai);
+  const returnTimes = returnOptions(tglKembali);
+  const pickupDateIssue = (date: string) => !serviceHours(calendar, date)
+    ? 'TU tutup pada tanggal pengambilan tersebut.'
+    : date === clock.date && !pickupOptions(date).length ? 'Tidak ada lagi jam pengambilan yang tersedia hari ini.' : null;
+  const returnDateIssue = (date: string) => !serviceHours(calendar, date)
+    ? 'TU tutup pada tanggal pengembalian tersebut.'
+    : date === tglMulai && !returnOptions(date).length ? 'Tanggal ini tidak memiliki jam pengembalian setelah jadwal pengambilan.' : null;
+  const dateClass = 'w-full h-11 px-3 bg-gray-50 border border-gray-300 rounded-md text-sm text-gray-900';
+  const labelClass = 'block text-xs font-medium text-gray-600 mb-1';
+
+  return (
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div>
+        <label htmlFor={idPrefix + 'tgl_mulai'} className={labelClass}>Tanggal pengambilan</label>
+        <LoanDateInput id={idPrefix + 'tgl_mulai'} min={minDate} value={tglMulai} className={dateClass}
+          calendarLabel="Kalender pengambilan" disabledDateReason={pickupDateIssue}
+          onChange={value => {
+            const pickup = pickupOptions(value).includes(jamAmbil) ? jamAmbil : suggestPickupTime(value, now, calendar);
+            const backDate = tglKembali < value ? '' : tglKembali;
+            const back = returnOptions(backDate, value, pickup).includes(jamKembali) ? jamKembali : '';
+            onChange({ tglMulai: value, jamAmbil: pickup, tglKembali: backDate, jamKembali: back });
+          }} />
+      </div>
+      <SchoolTimePicker id={idPrefix + 'jam_ambil'} label="Jam pengambilan (WIB)" value={jamAmbil} allowed={pickupTimes}
+        onChange={value => onChange({ ...schedule, jamAmbil: value, jamKembali: returnOptions(tglKembali, tglMulai, value).includes(jamKembali) ? jamKembali : '' })} />
+      <div>
+        <label htmlFor={idPrefix + 'tgl_kembali'} className={labelClass}>Tanggal pengembalian</label>
+        <LoanDateInput id={idPrefix + 'tgl_kembali'} min={tglMulai > minDate ? tglMulai : minDate} value={tglKembali} className={dateClass}
+          calendarLabel="Kalender pengembalian" disabledDateReason={returnDateIssue}
+          onChange={value => onChange({ ...schedule, tglKembali: value, jamKembali: returnOptions(value).includes(jamKembali) ? jamKembali : '' })} />
+      </div>
+      <SchoolTimePicker id={idPrefix + 'jam_kembali'} label="Jam pengembalian (WIB)" value={jamKembali} allowed={returnTimes}
+        onChange={value => onChange({ ...schedule, jamKembali: value })} />
+    </div>
+  );
+}

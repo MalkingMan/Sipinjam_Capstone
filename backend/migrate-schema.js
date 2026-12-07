@@ -1,7 +1,11 @@
+import { ensureIdentity } from './identity-schema.js';
 import mysql from 'mysql2/promise';
 import dotenv from 'dotenv';
 import { ensureOrganisasi } from './organisasi.js';
 import { ensurePenanggungJawab } from './penanggung-jawab.js';
+import { ensureLoanExtras } from './loan-extras.js';
+import { ensureServiceCalendar } from './service-calendar.js';
+import { ensureLoanForeignKeys } from './loan-foreign-keys.js';
 
 dotenv.config();
 
@@ -26,6 +30,7 @@ async function addColumn(table, column, definition) {
 }
 
 try {
+  await ensureIdentity(connection);
   await ensureOrganisasi(connection);
   await ensurePenanggungJawab(connection);
   await addColumn('peminjaman', 'penanggung_jawab_id', 'VARCHAR(50)');
@@ -64,6 +69,9 @@ try {
   await addColumn('peminjaman', 'kelas_nama', 'VARCHAR(100)');
   await addColumn('peminjaman', 'tgl_ambil_aktual', 'VARCHAR(50)');
   await addColumn('peminjaman', 'koreksi_pengambilan', 'LONGTEXT');
+  await addColumn('peminjaman', 'alur_harian', 'JSON');
+  await addColumn('peminjaman', 'jam_ambil', 'CHAR(5)');
+  await addColumn('peminjaman', 'jam_kembali', 'CHAR(5)');
   await addColumn('peminjaman', 'surat_hari', 'VARCHAR(30)');
   await addColumn('peminjaman', 'surat_tanggal_kegiatan', 'VARCHAR(50)');
   await addColumn('peminjaman', 'surat_waktu_mulai', 'VARCHAR(20)');
@@ -72,9 +80,11 @@ try {
   await addColumn('peminjaman', 'surat_ketua_panitia', 'VARCHAR(100)');
   await addColumn('peminjaman', 'surat_nis_ketua', 'VARCHAR(50)');
   await addColumn('peminjaman', 'surat_nomor', 'VARCHAR(100)');
+  await addColumn('peminjaman', 'surat_snapshot', 'JSON');
   await connection.query('ALTER TABLE users MODIFY password VARCHAR(255)');
   await connection.query("ALTER TABLE peminjaman MODIFY status ENUM('menunggu_surat', 'menunggu_verifikasi', 'menunggu', 'disetujui', 'dipinjam', 'selesai', 'terlambat', 'ditolak', 'dibatalkan', 'tidak_diambil') DEFAULT 'menunggu_surat'");
   await addColumn('peminjaman_items', 'kondisi_kembali', "ENUM('baik', 'rusak_ringan', 'rusak_berat', 'hilang')");
+  await addColumn('peminjaman_items', 'jumlah_kondisi_kembali', 'JSON');
   await addColumn('peminjaman_items', 'catatan_kondisi', 'TEXT');
   await addColumn('peminjaman_items', 'barang_nama', 'VARCHAR(150)');
   await addColumn('peminjaman_items', 'barang_kode', 'VARCHAR(50)');
@@ -90,6 +100,9 @@ try {
     dibuat_pada DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     status ENUM('baru', 'diproses', 'selesai') NOT NULL DEFAULT 'baru'
   )`);
+  await ensureLoanExtras(connection);
+  await ensureServiceCalendar(connection);
+  await ensureLoanForeignKeys(connection);
   console.log('Migrasi skema SIPINJAM selesai.');
 } finally {
   await connection.end();

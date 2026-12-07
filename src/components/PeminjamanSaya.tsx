@@ -1,3 +1,5 @@
+import LoanNextStep, { pickupLabel } from './LoanNextStep';
+import LoanChangeDialog, { type LoanChangeMode } from './LoanChangeDialog';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -18,8 +20,9 @@ interface PeminjamanSayaProps {
 }
 
 export default function PeminjamanSaya({ currentUser, onSelectPeminjaman, onNavigate }: PeminjamanSayaProps) {
-  const [filter, setFilter] = useState<'semua' | 'menunggu' | 'dipinjam' | 'selesai' | 'ditolak' | 'dibatalkan' | 'terlambat' | 'tidak_diambil'>('semua');
+  const [filter, setFilter] = useState<'semua' | 'menunggu' | 'siap' | 'kedaluwarsa' | 'dipinjam' | 'selesai' | 'ditolak' | 'dibatalkan' | 'terlambat' | 'tidak_diambil'>('semua');
   const [loanToCancel, setLoanToCancel] = useState<Peminjaman | null>(null);
+  const [change, setChange] = useState<{ loan: Peminjaman; mode: LoanChangeMode } | null>(null);
   const [actionError, setActionError] = useState('');
 
   const allLoans = getPeminjaman();
@@ -29,6 +32,7 @@ export default function PeminjamanSaya({ currentUser, onSelectPeminjaman, onNavi
   const filteredLoans = myLoans.filter((l) => {
     if (filter === 'semua') return true;
     if (filter === 'menunggu') return l.status === 'menunggu' || l.status === 'menunggu_surat' || l.status === 'menunggu_verifikasi';
+    if (filter === 'siap') return l.status === 'disetujui' && pickupLabel(l) === 'Siap Diambil';
     if (filter === 'dipinjam') return l.status === 'dipinjam';
     return l.status === filter;
   });
@@ -36,6 +40,8 @@ export default function PeminjamanSaya({ currentUser, onSelectPeminjaman, onNavi
   const tabFilters: { key: typeof filter; label: string }[] = [
     { key: 'semua', label: `Semua (${myLoans.length})` },
     { key: 'menunggu', label: `Menunggu (${myLoans.filter(l => l.status === 'menunggu' || l.status === 'menunggu_surat' || l.status === 'menunggu_verifikasi').length})` },
+    { key: 'siap', label: `Siap Diambil (${myLoans.filter(l => l.status === 'disetujui' && pickupLabel(l) === 'Siap Diambil').length})` },
+    { key: 'kedaluwarsa', label: `Kedaluwarsa (${myLoans.filter(l => l.status === 'kedaluwarsa').length})` },
     { key: 'dipinjam', label: 'Dipinjam (' + myLoans.filter(l => l.status === 'dipinjam').length + ')' },
     { key: 'terlambat', label: 'Terlambat (' + myLoans.filter(l => l.status === 'terlambat').length + ')' },
     { key: 'selesai', label: 'Selesai (' + myLoans.filter(l => l.status === 'selesai').length + ')' },
@@ -48,7 +54,6 @@ export default function PeminjamanSaya({ currentUser, onSelectPeminjaman, onNavi
     setActionError('');
     try { await actOnLoan(loan, 'cancel'); } catch (error) { setActionError(error instanceof Error ? error.message : 'Pembatalan belum tersimpan.'); return; }
     setLoanToCancel(null);
-    onNavigate('peminjaman_saya');
   };
 
   return (
@@ -119,7 +124,7 @@ export default function PeminjamanSaya({ currentUser, onSelectPeminjaman, onNavi
                   <p className="text-sm font-medium text-gray-900 leading-relaxed [overflow-wrap:anywhere]">{loan.keperluan}</p>
                   <p className="flex items-start gap-2 text-xs leading-5 text-gray-600">
                     <CalendarDays aria-hidden="true" className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>Jadwal: <span className="font-medium">{fmtTgl(loan.tgl_mulai)}</span> s/d <span className="font-medium">{fmtTgl(loan.tgl_kembali_rencana)}</span></span>
+                    <span>Ambil {fmtTgl(loan.tgl_mulai)}{loan.jam_ambil && ` pukul ${loan.jam_ambil} WIB`} · Kembali {fmtTgl(loan.tgl_kembali_rencana)}{loan.jam_kembali && ` pukul ${loan.jam_kembali} WIB`}</span>
                   </p>
                 </div>
 
@@ -146,7 +151,7 @@ export default function PeminjamanSaya({ currentUser, onSelectPeminjaman, onNavi
                     <span className="bg-amber-50 text-amber-700 text-xs font-medium px-2.5 py-0.5 rounded-full">Surat Diterima — Menunggu Verifikasi</span>
                   )}
                   {loan.status === 'disetujui' && (
-                    <span className="bg-green-50 text-green-700 text-xs font-medium px-2.5 py-0.5 rounded-full">Disetujui — Ambil di TU</span>
+                    <span className={`text-xs font-medium px-2.5 py-0.5 rounded-full ${loan.penyesuaian_stok?.status === 'perlu_penyesuaian' ? 'bg-amber-50 text-amber-900' : 'bg-green-50 text-green-700'}`}>{pickupLabel(loan)}</span>
                   )}
                   {loan.status === 'dipinjam' && (
                     <span className="bg-blue-50 text-blue-700 text-xs font-medium px-2.5 py-0.5 rounded-full">Sedang Dipinjam</span>
@@ -160,6 +165,7 @@ export default function PeminjamanSaya({ currentUser, onSelectPeminjaman, onNavi
                   {loan.status === 'dibatalkan' && (
                     <span className="bg-gray-100 text-gray-600 text-xs font-medium px-2.5 py-0.5 rounded-full">Dibatalkan</span>
                   )}
+                  {loan.status === 'kedaluwarsa' && <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs text-gray-700">Kedaluwarsa</span>}
                   {loan.status === 'tidak_diambil' && <span className="bg-gray-100 text-gray-700 text-xs font-medium px-2.5 py-0.5 rounded-full">Tidak Diambil</span>}
                   {loan.status === 'terlambat' && (
                     <span className="bg-red-50 text-red-700 text-xs font-medium px-2.5 py-0.5 rounded-full flex items-center gap-1">
@@ -171,6 +177,7 @@ export default function PeminjamanSaya({ currentUser, onSelectPeminjaman, onNavi
                 </div>
               </div>
 
+              <div className="md:col-span-2"><LoanNextStep loan={loan} /></div>
               <div className="md:col-span-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-gray-100 pt-4">
                 <button
                   type="button"
@@ -181,7 +188,16 @@ export default function PeminjamanSaya({ currentUser, onSelectPeminjaman, onNavi
                   Lihat Detail
                   <ChevronRight aria-hidden="true" className="w-4 h-4" />
                 </button>
-                <div className="flex flex-col sm:flex-row gap-2">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
+                  {loan.status === 'disetujui' && !loan.pengambilan_perlu_diperiksa && loan.penyesuaian_stok?.usulan?.jenis === 'barang_pengganti' && (
+                    <button type="button" className="min-h-11 rounded-lg border border-amber-300 bg-amber-50 px-4 text-sm font-semibold text-amber-950 hover:bg-amber-100" onClick={() => setChange({ loan, mode: 'replacement' })}>Tinjau Barang Pengganti</button>
+                  )}
+                  {['menunggu_surat', 'menunggu_verifikasi', 'menunggu', 'disetujui', 'kedaluwarsa'].includes(loan.status) && !loan.pengambilan_perlu_diperiksa && (
+                    <button type="button" className="min-h-11 rounded-lg border px-4 text-sm" onClick={() => setChange({ loan, mode: 'revision' })}>Revisi Pengajuan</button>
+                  )}
+                  {loan.status === 'dipinjam' && loan.alur_harian?.perpanjangan?.at(-1)?.status !== 'menunggu' && (
+                    <button type="button" className="min-h-11 rounded-lg border px-4 text-sm" onClick={() => setChange({ loan, mode: 'extension' })}>Ajukan Perpanjangan</button>
+                  )}
                   {(loan.status === 'menunggu_surat' || loan.status === 'menunggu_verifikasi' || loan.status === 'menunggu' || loan.status === 'disetujui') && (
                     <button
                       type="button"
@@ -192,7 +208,7 @@ export default function PeminjamanSaya({ currentUser, onSelectPeminjaman, onNavi
                       Cetak Surat Pengajuan
                     </button>
                   )}
-                  {(loan.status === 'menunggu_surat' || loan.status === 'menunggu_verifikasi' || loan.status === 'menunggu') && (
+                  {(['menunggu_surat', 'menunggu_verifikasi', 'menunggu', 'disetujui'].includes(loan.status) && !loan.pengambilan_perlu_diperiksa) && (
                     <button
                       type="button"
                       onClick={() => { setActionError(''); setLoanToCancel(loan); }}
@@ -208,11 +224,12 @@ export default function PeminjamanSaya({ currentUser, onSelectPeminjaman, onNavi
           ))}
         </div>
       )}
+      {change && <LoanChangeDialog loan={change.loan} mode={change.mode} onClose={() => setChange(null)} />}
       <ConfirmDialog
         error={actionError}
         isOpen={loanToCancel !== null}
         title="Batalkan pengajuan?"
-        description={`Pengajuan ${loanToCancel?.kode || ''} akan dibatalkan. Anda dapat membuat pengajuan baru dengan data yang benar.`}
+        description={`Pengajuan ${loanToCancel?.kode || ''} akan dibatalkan dan reservasi dilepas. Lanjutkan jika barang belum diambil.`}
         confirmLabel="Ya, Batalkan"
         destructive
         onCancel={() => setLoanToCancel(null)}

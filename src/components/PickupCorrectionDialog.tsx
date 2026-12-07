@@ -1,8 +1,10 @@
 import { useCallback, useRef, useState } from 'react';
-import { Peminjaman, DetailPeminjaman } from '../types';
+import { Peminjaman } from '../types';
 import { correctPickup, getPeminjaman, hydrateFromBackend, PickupCorrectionPayload } from '../data/db';
 import { getLocalDateString } from '../dateAvailability';
 import { useAccessibleDialog } from '../useAccessibleDialog';
+import ReturnConditionFields from './ReturnConditionFields';
+import { jumlahPengembalian, type JumlahKerusakan } from '../returnConditions';
 
 export default function PickupCorrectionDialog({ loan, onClose, onSaved }: { loan: Peminjaman; onClose: () => void; onSaved: (loan: Peminjaman) => void }) {
   const [currentLoan, setCurrentLoan] = useState(loan);
@@ -10,7 +12,7 @@ export default function PickupCorrectionDialog({ loan, onClose, onSaved }: { loa
   const [pickup, setPickup] = useState('');
   const [returned, setReturned] = useState('');
   const [reason, setReason] = useState('');
-  const [conditions, setConditions] = useState<Record<string, DetailPeminjaman['kondisi_kembali']>>({});
+  const [conditions, setConditions] = useState<Record<string, JumlahKerusakan>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -26,10 +28,16 @@ export default function PickupCorrectionDialog({ loan, onClose, onSaved }: { loa
     if (!reason.trim()) { setError('Alasan koreksi wajib diisi.'); return; }
     if (hasil !== 'tidak_diambil' && (!pickup || pickup < loan.tgl_mulai || pickup > today)) { setError('Isi tanggal pengambilan sebenarnya, antara tanggal mulai dan hari ini.'); return; }
     if (hasil === 'sudah_kembali' && (!returned || returned < pickup || returned > today)) { setError('Tanggal kembali harus antara tanggal pengambilan dan hari ini.'); return; }
-    if (hasil === 'sudah_kembali' && loan.items.some(i => !conditions[i.barang_id])) { setError('Pilih kondisi pengembalian untuk setiap barang.'); return; }
+    const items = hasil === 'sudah_kembali' ? currentLoan.items.map(item => ({
+      barang_id: item.barang_id,
+      jumlah: item.jumlah,
+      jumlah_kondisi_kembali: jumlahPengembalian(item.jumlah, conditions[item.barang_id]),
+      catatan_kondisi: notes[item.barang_id] || '',
+    })) : undefined;
+    if (items?.some(item => !item.jumlah_kondisi_kembali)) { setError('Periksa kembali jumlah barang untuk setiap kondisi.'); return; }
     saving.current = true; setBusy(true);
     try {
-      const result = await correctPickup(currentLoan, { hasil, alasan: reason.trim(), tgl_ambil_aktual: pickup || undefined, tgl_kembali_aktual: returned || undefined, items: hasil === 'sudah_kembali' ? loan.items.map(i => ({ ...i, kondisi_kembali: conditions[i.barang_id], catatan_kondisi: notes[i.barang_id] || '' })) : undefined });
+      const result = await correctPickup(currentLoan, { hasil, alasan: reason.trim(), tgl_ambil_aktual: pickup || undefined, tgl_kembali_aktual: returned || undefined, items });
       onSaved(result.loan);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Koreksi belum tersimpan.');
@@ -54,7 +62,15 @@ export default function PickupCorrectionDialog({ loan, onClose, onSaved }: { loa
           {hasil !== 'tidak_diambil' && <label className="block text-sm font-medium">Tanggal pengambilan sebenarnya<input type="date" min={loan.tgl_mulai} max={today} value={pickup} onChange={e => setPickup(e.target.value)} className={inputClass} required /></label>}
           {hasil === 'sudah_kembali' && <>
             <label className="block text-sm font-medium">Tanggal pengembalian sebenarnya<input type="date" min={pickup || loan.tgl_mulai} max={today} value={returned} onChange={e => setReturned(e.target.value)} className={inputClass} required /></label>
-            {loan.items.map(i => <div key={i.barang_id} className="rounded-lg border p-3 space-y-2"><label className="block text-sm font-medium">Kondisi {i.barang_nama || i.barang_id} (×{i.jumlah})<select className={inputClass} value={conditions[i.barang_id] || ''} onChange={e => setConditions(c => ({ ...c, [i.barang_id]: e.target.value as DetailPeminjaman['kondisi_kembali'] }))} required><option value="">Pilih kondisi</option><option value="baik">Baik</option><option value="rusak_ringan">Rusak ringan</option><option value="rusak_berat">Rusak berat — ditarik dari stok</option><option value="hilang">Hilang — ditarik dari stok</option></select></label><label className="block text-sm">Catatan kondisi (opsional)<input maxLength={1000} value={notes[i.barang_id] || ''} onChange={e => setNotes(n => ({ ...n, [i.barang_id]: e.target.value }))} className={inputClass} /></label></div>)}
+            {currentLoan.items.map(item => (
+              <div key={item.barang_id} className="rounded-lg border p-3 space-y-2">
+                <ReturnConditionFields nama={item.barang_nama || item.barang_id} jumlah={item.jumlah} kerusakan={conditions[item.barang_id]}
+                  onChange={value => setConditions(current => ({ ...current, [item.barang_id]: value }))} />
+                <label className="block text-sm">Catatan kondisi (opsional)
+                  <input maxLength={1000} value={notes[item.barang_id] || ''} onChange={e => setNotes(current => ({ ...current, [item.barang_id]: e.target.value }))} className={inputClass} />
+                </label>
+              </div>
+            ))}
           </>}
           <label className="block text-sm font-medium">Alasan koreksi (wajib)<textarea value={reason} onChange={e => setReason(e.target.value)} maxLength={2000} rows={3} className={inputClass} placeholder="Contoh: Barang sudah diserahkan, petugas lupa mencatat pengambilan." required /></label>
         </fieldset>

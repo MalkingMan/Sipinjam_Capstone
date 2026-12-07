@@ -7,13 +7,19 @@ import React, { useCallback, useState } from 'react';
 import { Barang, Kategori, DetailPeminjaman } from '../types';
 import { getBarang, getKategori, getPeminjaman } from '../data/db';
 import { Search, Info, MapPin, CheckCircle, XCircle, Grid, CalendarCheck, ArrowLeft, Plus, Minus, ChevronLeft, ChevronRight } from 'lucide-react';
-import { getLocalDateString, RESERVING_LOAN_STATUSES } from '../dateAvailability';
+import { getLocalDateString, getAvailableQuantityForPeriod, RESERVING_LOAN_STATUSES } from '../dateAvailability';
 import { useAccessibleDialog } from '../useAccessibleDialog';
+import type { LoanSchedule, ScheduleAvailability } from '../dateAvailability';
+import LoanScheduleFields from './LoanScheduleFields';
 
 interface KatalogBarangProps {
   daftarPinjam?: DetailPeminjaman[];
   onAddDaftarPinjam?: (barangId: string, jumlah: number) => void;
   isAdminPreview?: boolean;
+  schedule: LoanSchedule;
+  onScheduleChange: (schedule: LoanSchedule) => void;
+  scheduleIssue: string | null;
+  stockForSchedule: ScheduleAvailability;
 }
 
 interface CalendarBookingInfo {
@@ -23,10 +29,10 @@ interface CalendarBookingInfo {
   jumlah: number;
 }
 
-export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, isAdminPreview = false }: KatalogBarangProps) {
+export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, isAdminPreview = false, schedule, onScheduleChange, scheduleIssue, stockForSchedule }: KatalogBarangProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedKategori, setSelectedKategori] = useState('semua');
-  const [selectedBarangDetail, setSelectedBarangDetail] = useState<Barang | null>(null);
+  const [selectedBarangId, setSelectedBarangId] = useState<string | null>(null);
   const [qtySelection, setQtySelection] = useState<Record<string, number>>({});
   const [conflictDialog, setConflictDialog] = useState<{ barang: Barang, qty: number, existingQty: number } | null>(null);
   const closeConflictDialog = useCallback(() => setConflictDialog(null), []);
@@ -43,16 +49,9 @@ export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, is
   } | null>(null);
 
   const barangList = getBarang();
+  const selectedBarangDetail = barangList.find(barang => barang.id === selectedBarangId);
   const kategoriList = getKategori();
   const allLoans = getPeminjaman();
-
-  const handleUpdateQty = (barangId: string, increment: number, max: number) => {
-    setQtySelection(prev => {
-      const current = prev[barangId] || 1;
-      const next = Math.max(1, Math.min(max, current + increment));
-      return { ...prev, [barangId]: next };
-    });
-  };
 
   const showToast = (message: string) => {
     const toast = document.createElement('div');
@@ -62,8 +61,8 @@ export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, is
     setTimeout(() => { toast.remove(); }, 2000);
   };
 
-  const handleAddSubmit = (barang: Barang) => {
-    const qty = qtySelection[barang.id] || 1;
+  const handleAddSubmit = (barang: Barang, qty: number) => {
+    if (qty < 1 || qty > (stockForSchedule(barang) ?? 0)) return;
     const existing = daftarPinjam.find(p => p.barang_id === barang.id);
     if (existing) {
       setConflictDialog({ barang, qty, existingQty: existing.jumlah });
@@ -79,17 +78,61 @@ export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, is
   const handleResolveConflict = (mode: 'replace' | 'add') => {
     if (!conflictDialog || !onAddDaftarPinjam) return;
     const { barang, qty, existingQty } = conflictDialog;
-    if (mode === 'replace') {
-      onAddDaftarPinjam(barang.id, qty);
-      showToast(`${barang.nama} diubah jumlahnya menjadi ×${qty}`);
-    } else {
-      const finalQty = Math.min(barang.stok_total, existingQty + qty);
-      onAddDaftarPinjam(barang.id, finalQty);
-      showToast(`${barang.nama} ditambahkan menjadi ×${finalQty}`);
-    }
+    const latest = barangList.find(item => item.id === barang.id);
+    const finalQty = mode === 'add' ? existingQty + qty : qty;
+    if (!latest || finalQty > (stockForSchedule(latest) ?? 0)) return;
+    onAddDaftarPinjam(barang.id, finalQty);
+    showToast(`${barang.nama} diubah jumlahnya menjadi ×${finalQty}`);
     setQtySelection(prev => ({ ...prev, [barang.id]: 1 }));
     setConflictDialog(null);
   };
+
+  const conflictItem = barangList.find(barang => barang.id === conflictDialog?.barang.id);
+  const conflictLimit = conflictItem ? stockForSchedule(conflictItem) ?? 0 : 0;
+
+  const renderQuantityControls = (barang: Barang) => {
+    const max = stockForSchedule(barang) ?? 0;
+    const qty = Math.min(max, qtySelection[barang.id] ?? 1);
+    const chooseQty = (jumlah: number) => setQtySelection(previous => ({ ...previous, [barang.id]: jumlah }));
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center bg-gray-50 border border-gray-200 rounded-lg">
+          <button type="button" aria-label={`Kurangi jumlah ${barang.nama}`} onClick={() => chooseQty(qty - 1)}
+            disabled={qty <= 1} className="w-11 h-11 grid place-items-center rounded-md hover:bg-gray-200 disabled:opacity-50">
+            <Minus className="h-3.5 w-3.5" />
+          </button>
+          <span className="text-sm w-6 text-center">{qty}</span>
+          <button type="button" aria-label={`Tambah jumlah ${barang.nama}`} onClick={() => chooseQty(qty + 1)}
+            disabled={qty >= max} className="w-11 h-11 grid place-items-center rounded-md hover:bg-gray-200 disabled:opacity-50">
+            <Plus className="h-3.5 w-3.5" />
+          </button>
+        </div>
+        <button type="button" onClick={() => handleAddSubmit(barang, qty)} disabled={!qty}
+          className="flex-1 min-h-11 bg-slate-700 hover:bg-slate-800 text-white text-xs font-medium px-3 rounded-lg disabled:bg-gray-200 disabled:text-gray-600 disabled:cursor-not-allowed">
+          Tambah ke Daftar
+        </button>
+      </div>
+    );
+  };
+
+  const renderScheduleStock = (barang: Barang) => {
+    const available = stockForSchedule(barang);
+    return (
+      <p className={`text-sm font-semibold ${available === null ? 'text-slate-600' : available > 0 ? 'text-green-800' : 'text-red-700'}`}>
+        {barang.status !== 'aktif' ? 'Barang tidak dapat dipinjam' : available === null ? 'Pilih jadwal untuk cek stok' : `${available} unit tersedia pada jadwal ini`}
+      </p>
+    );
+  };
+
+  const scheduleEditor = !isAdminPreview && (
+    <section aria-labelledby="catalog-schedule" className="space-y-3 rounded-xl border border-gray-200 bg-white p-4">
+      <h3 id="catalog-schedule" className="font-semibold text-slate-900">Jadwal pengambilan dan pengembalian</h3>
+      <LoanScheduleFields schedule={schedule} onChange={onScheduleChange} />
+      <p role="status" className="text-sm text-slate-700">
+        {scheduleIssue || 'Stok dihitung untuk seluruh waktu dari pengambilan sampai pengembalian.'}
+      </p>
+    </section>
+  );
 
   const filteredBarangList = barangList.filter((b) => {
     const matchesSearch = b.nama.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -108,7 +151,7 @@ export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, is
         if (bookedItem) {
           const monthStart = getLocalDateString(calendarMonth);
           const monthEnd = getLocalDateString(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 0));
-          const overdue = ['dipinjam', 'terlambat'].includes(loan.status) && loan.tgl_kembali_rencana < getLocalDateString();
+          const overdue = loan.tahan_stok || (['dipinjam', 'terlambat'].includes(loan.status) && loan.tgl_kembali_rencana < getLocalDateString());
           const date = new Date(`${loan.tgl_mulai > monthStart ? loan.tgl_mulai : monthStart}T12:00:00`);
           const end = new Date(`${overdue || loan.tgl_kembali_rencana > monthEnd ? monthEnd : loan.tgl_kembali_rencana}T12:00:00`);
           while (date <= end) {
@@ -215,8 +258,7 @@ export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, is
           {daysArr.map((day) => {
             const dateKey = getLocalDateString(new Date(year, month, day));
             const bookings = bookedDays[dateKey] || [];
-            const reserved = bookings.reduce((total, booking) => total + booking.jumlah, 0);
-            const remaining = Math.max(0, (selectedBarang?.stok_total || 0) - reserved);
+            const remaining = selectedBarang ? getAvailableQuantityForPeriod(selectedBarang, dateKey, dateKey, allLoans) : 0;
             const isBooked = bookings.length > 0;
             const isFull = remaining === 0;
             return (
@@ -276,13 +318,14 @@ export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, is
       {selectedBarangDetail ? (
         <div className="space-y-4">
           <button
-            onClick={() => setSelectedBarangDetail(null)}
+            onClick={() => setSelectedBarangId(null)}
             className="flex items-center gap-1 text-xs font-medium text-[#334155] hover:underline cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
             Kembali ke Semua Barang
           </button>
 
+          {scheduleEditor}
           <div className="bg-white rounded-2xl border border-gray-200 shadow-soft overflow-hidden grid grid-cols-1 md:grid-cols-2 gap-6 p-6">
             {/* Left: Photo */}
             <div className="space-y-4">
@@ -299,17 +342,17 @@ export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, is
                     {selectedBarangDetail.kode}
                   </span>
                 )}
-                {selectedBarangDetail.stok_tersedia > 0 ? (
+                {isAdminPreview && (selectedBarangDetail.stok_tersedia > 0 ? (
                   <span className="absolute bottom-3 right-3 bg-green-50 text-green-700 text-xs font-medium px-3 py-1 rounded-full border border-green-200 flex items-center gap-1">
                     <CheckCircle className="w-3.5 h-3.5" />
-                    Tersedia ({selectedBarangDetail.stok_tersedia} unit)
+                    Stok fisik tersedia {selectedBarangDetail.stok_tersedia} unit
                   </span>
                 ) : (
                   <span className="absolute bottom-3 right-3 bg-red-50 text-red-600 text-xs font-medium px-3 py-1 rounded-full border border-red-200 flex items-center gap-1">
                     <XCircle className="w-3.5 h-3.5" />
-                    Habis (0 unit)
+                    Stok fisik tersedia 0 unit
                   </span>
-                )}
+                ))}
               </div>
               <div className="p-3 bg-gray-50 border border-gray-200 rounded-xl flex items-center gap-2.5">
                 <MapPin className="text-gray-500 w-4 h-4 shrink-0" />
@@ -347,49 +390,19 @@ export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, is
                     </div>
                   </div>
                 )}
+                {!isAdminPreview && renderScheduleStock(selectedBarangDetail)}
+                <p className="text-sm text-gray-600">Total inventaris {selectedBarangDetail.stok_total} unit. Kalender menunjukkan stok terendah tiap hari.</p>
                 {renderBookingCalendar(selectedBarangDetail.id)}
               </div>
 
               <div className="pt-4 border-t border-gray-100 flex gap-3">
                 <button
-                  onClick={() => setSelectedBarangDetail(null)}
+                  onClick={() => setSelectedBarangId(null)}
                   className="px-5 border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-sm font-medium py-2.5 rounded-lg cursor-pointer"
                 >
                   Kembali
                 </button>
-                {!isAdminPreview && (
-                  <div className="flex flex-1 items-center gap-2">
-                    <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg p-1">
-                      <button
-                        onClick={() => handleUpdateQty(selectedBarangDetail.id, -1, selectedBarangDetail.stok_total)}
-                        disabled={selectedBarangDetail.stok_total <= 0 || selectedBarangDetail.status !== 'aktif'}
-                        className="p-1.5 hover:bg-gray-200 rounded-md disabled:opacity-50 text-gray-700"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="text-sm font-medium w-6 text-center">{qtySelection[selectedBarangDetail.id] || 1}</span>
-                      <button
-                        onClick={() => handleUpdateQty(selectedBarangDetail.id, 1, selectedBarangDetail.stok_total)}
-                        disabled={selectedBarangDetail.stok_total <= 0 || selectedBarangDetail.status !== 'aktif'}
-                        className="p-1.5 hover:bg-gray-200 rounded-md disabled:opacity-50 text-[#334155]"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    <button
-                      onClick={() => {
-                        if (selectedBarangDetail.stok_total > 0 && selectedBarangDetail.status === 'aktif') {
-                          handleAddSubmit(selectedBarangDetail);
-                          setSelectedBarangDetail(null);
-                        }
-                      }}
-                      disabled={selectedBarangDetail.stok_total <= 0 || selectedBarangDetail.status !== 'aktif'}
-                      className="flex-1 bg-[#334155] hover:bg-[#1E293B] text-white text-sm font-medium py-2.5 rounded-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                    >
-                      + Tambah ke Daftar
-                    </button>
-                  </div>
-                )}
+                {!isAdminPreview && renderQuantityControls(selectedBarangDetail)}
               </div>
             </div>
           </div>
@@ -420,6 +433,8 @@ export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, is
               />
             </div>
           </div>
+
+          {scheduleEditor}
 
           {/* Category Chips */}
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
@@ -464,7 +479,7 @@ export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, is
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
               {filteredBarangList.map((barang) => {
-                const isAvailable = barang.status === 'aktif' && barang.stok_total > 0;
+                const isActive = barang.status === 'aktif';
                 return (
                   <div
                     key={barang.id}
@@ -484,13 +499,14 @@ export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, is
                             {barang.kode}
                           </span>
                         )}
-                        {isAvailable ? (
+                        {isActive && isAdminPreview && (
                           <span className="absolute top-2 right-2 bg-green-50 text-green-700 text-xs font-medium px-2 py-0.5 rounded-full border border-green-200">
-                            Stok fisik: {barang.stok_tersedia} / {barang.stok_total}
+                            Stok fisik tersedia {barang.stok_tersedia} / {barang.stok_total} total
                           </span>
-                        ) : (
+                        )}
+                        {!isActive && (
                           <span className="absolute top-2 right-2 bg-red-50 text-red-600 text-xs font-medium px-2 py-0.5 rounded-full border border-red-200">
-                            Kosong
+                            {barang.status === 'perawatan' ? 'Dalam perawatan' : barang.status === 'nonaktif' ? 'Nonaktif' : 'Stok kosong'}
                           </span>
                         )}
                       </div>
@@ -504,46 +520,21 @@ export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, is
                         <p className="text-xs text-gray-500 line-clamp-2 leading-relaxed">
                           {barang.deskripsi}
                         </p>
+                        {!isAdminPreview && isActive && renderScheduleStock(barang)}
+                        {!isAdminPreview && <p className="text-xs text-slate-600">Total inventaris {barang.stok_total} unit</p>}
                       </div>
                     </div>
 
                     <div className="px-3.5 pb-3.5 pt-2 flex flex-col gap-2 border-t border-gray-100">
                       <div className="flex justify-between items-center">
                         <button
-                          onClick={() => setSelectedBarangDetail(barang)}
+                          onClick={() => setSelectedBarangId(barang.id)}
                           className="text-xs font-medium text-[#334155] hover:underline cursor-pointer"
                         >
                           Info & Jadwal →
                         </button>
                       </div>
-                      {!isAdminPreview && (
-                        <div className="flex items-center gap-2">
-                          <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg p-0.5">
-                            <button
-                              onClick={() => handleUpdateQty(barang.id, -1, barang.stok_total)}
-                              disabled={!isAvailable}
-                              className="p-1 hover:bg-gray-200 rounded-md disabled:opacity-50 text-gray-700"
-                            >
-                              <Minus className="w-3 h-3" />
-                            </button>
-                            <span className="text-xs font-medium w-4 text-center">{qtySelection[barang.id] || 1}</span>
-                            <button
-                              onClick={() => handleUpdateQty(barang.id, 1, barang.stok_total)}
-                              disabled={!isAvailable}
-                              className="p-1 hover:bg-gray-200 rounded-md disabled:opacity-50 text-[#334155]"
-                            >
-                              <Plus className="w-3 h-3" />
-                            </button>
-                          </div>
-                          <button
-                            onClick={() => handleAddSubmit(barang)}
-                            disabled={!isAvailable}
-                            className="flex-1 bg-[#334155] hover:bg-[#1E293B] text-white text-xs font-medium px-3 py-1.5 rounded-lg transition cursor-pointer select-none active:scale-95 disabled:bg-gray-200 disabled:text-gray-500 disabled:cursor-not-allowed"
-                          >
-                            + Tambah ke Daftar
-                          </button>
-                        </div>
-                      )}
+                      {!isAdminPreview && renderQuantityControls(barang)}
                     </div>
                   </div>
                 );
@@ -561,16 +552,19 @@ export default function KatalogBarang({ daftarPinjam = [], onAddDaftarPinjam, is
             <p className="text-sm text-gray-600 mb-5 leading-relaxed">
               Anda sudah menambahkan <span className="font-semibold text-gray-900">{conflictDialog.barang.nama} (×{conflictDialog.existingQty})</span>. Ingin menambahkan lagi atau mengubah jumlahnya?
             </p>
+            <p className="mb-3 text-sm text-slate-700" role="status">{conflictLimit} unit tersedia pada jadwal ini.</p>
             <div className="flex flex-col gap-2">
               <button
                 onClick={() => handleResolveConflict('add')}
-                className="w-full bg-[#334155] hover:bg-[#1E293B] text-white py-2.5 rounded-lg text-sm font-medium cursor-pointer"
+                disabled={conflictDialog.existingQty + conflictDialog.qty > conflictLimit}
+                className="w-full bg-[#334155] hover:bg-[#1E293B] text-white py-2.5 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                + Tambah Lagi (Total ×{Math.min(conflictDialog.barang.stok_tersedia, conflictDialog.existingQty + conflictDialog.qty)})
+                + Tambah Lagi (Total ×{conflictDialog.existingQty + conflictDialog.qty})
               </button>
               <button
                 onClick={() => handleResolveConflict('replace')}
-                className="w-full border border-gray-200 text-gray-700 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50 cursor-pointer"
+                disabled={conflictDialog.qty > conflictLimit}
+                className="w-full border border-gray-200 text-gray-700 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Ubah Jumlah menjadi ×{conflictDialog.qty}
               </button>

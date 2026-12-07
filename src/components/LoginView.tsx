@@ -4,16 +4,15 @@
  */
 
 import React, { useState } from 'react';
-import { ShieldCheck, Eye, EyeOff, User, Key, Info, ArrowRight, UserPlus } from 'lucide-react';
+import { ShieldCheck, Eye, EyeOff, User, Key, Info, ArrowRight } from 'lucide-react';
 import { User as UserType } from '../types';
 import { apiLogin, apiRequestPasswordReset } from '../data/api';
 
 interface LoginViewProps {
   onLoginSuccess: (user: UserType) => void | Promise<void>;
-  onShowRegister: () => void;
 }
 
-export default function LoginView({ onLoginSuccess, onShowRegister }: LoginViewProps) {
+export default function LoginView({ onLoginSuccess }: LoginViewProps) {
   const [nisNip, setNisNip] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -82,7 +81,7 @@ export default function LoginView({ onLoginSuccess, onShowRegister }: LoginViewP
           {/* Card */}
           <div className="bg-white rounded-2xl border border-gray-200 shadow-card p-6 md:p-7">
             <h2 className="text-base font-semibold text-gray-900 mb-1">Masuk ke akun Anda</h2>
-            <p className="text-xs text-gray-500 mb-5">Gunakan Nomor Induk dan kata sandi sekolah.</p>
+            <p className="text-xs text-gray-500 mb-5">Gunakan nomor induk sekolah dan kata sandi Anda.</p>
 
             <form id="login-form" name="login" method="post" autoComplete="on" onSubmit={handleLogin} className="space-y-4">
               {error && (
@@ -184,17 +183,9 @@ export default function LoginView({ onLoginSuccess, onShowRegister }: LoginViewP
               </button>
             </form>
 
-            {/* Register link */}
-            <div className="mt-4 pt-4 border-t border-gray-100 text-center">
-              <p className="text-xs text-gray-500 mb-2">Belum punya akun?</p>
-              <button
-                type="button"
-                onClick={onShowRegister}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 hover:text-slate-900 hover:underline transition cursor-pointer"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                Daftar Akun Baru
-              </button>
+            <div className="mt-4 border-t border-gray-100 pt-3 text-center">
+              <a href="/pengaturan-akun" className="inline-flex min-h-11 items-center rounded px-2 text-sm font-medium text-slate-700 underline underline-offset-4 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-slate-600">Gunakan kode dari TU</a>
+              <p className="text-xs text-gray-600">Untuk mengaktifkan akun baru atau membuat password setelah reset.</p>
             </div>
 
           </div>

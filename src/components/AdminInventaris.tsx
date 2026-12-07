@@ -9,6 +9,7 @@ import { getBarang, getKategori, getPeminjaman, saveItem, deleteItem, createKate
 import { Plus, Edit, Trash2, Search, X, Database, ChevronDown, Check } from 'lucide-react';
 import { getMaxReservedQuantity } from '../dateAvailability';
 import ConfirmDialog from './ConfirmDialog';
+import { apiRequest } from '../data/api';
 import { useAccessibleDialog } from '../useAccessibleDialog';
 
 interface AdminInventarisProps {
@@ -23,6 +24,19 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingBarang, setEditingBarang] = useState<Barang | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Barang | null>(null);
+  const [unitItem, setUnitItem] = useState<Barang | null>(null);
+  const [unitResult, setUnitResult] = useState<{ codes: string[] } | { error: string } | null>(null);
+  const closeUnits = useCallback(() => setUnitItem(null), []);
+  const unitDialogRef = useAccessibleDialog<HTMLDivElement>(Boolean(unitItem), closeUnits);
+  useEffect(() => {
+    if (!unitItem) return;
+    let active = true;
+    void apiRequest<{ codes: string[] }>(`/api/barang/${encodeURIComponent(unitItem.id)}/unit`)
+      .then(result => { if (active) setUnitResult(result); })
+      .catch(error => { if (active) setUnitResult({ error: error.message }); });
+    return () => { active = false; };
+  }, [unitItem]);
+
   const [notice, setNotice] = useState<string | null>(null);
   const saving = useRef(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -285,10 +299,11 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
         <table className="w-full text-left border-collapse text-sm">
           <thead className="bg-gray-50 border-b border-gray-200 text-gray-500 text-xs font-medium uppercase tracking-wide">
             <tr>
-              <th className="p-3.5 pl-4">Foto</th>
+              <th scope="col" className="p-3.5 pl-4">No.</th>
+              <th scope="col" className="p-3.5">Foto</th>
               <th className="p-3.5">Kode SKU</th>
               <th className="p-3.5">Nama Inventaris</th>
-              <th className="p-3.5 text-center">Stok (Tersedia / Total)</th>
+              <th className="p-3.5 text-center">Stok fisik tersedia / total</th>
               <th className="p-3.5">Lokasi Simpan</th>
               <th className="p-3.5">Status</th>
               <th className="p-3.5 text-right pr-4">Kontrol</th>
@@ -297,17 +312,18 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
           <tbody className="divide-y divide-gray-100">
             {filteredList.length === 0 ? (
               <tr>
-                <td colSpan={7} className="p-10 text-center">
+                <td colSpan={8} className="p-10 text-center">
                   <p className="text-sm font-semibold text-gray-800">Data inventaris tidak ditemukan</p>
                   <p className="mt-1 text-xs text-gray-500">Ubah kata pencarian atau pilih kategori lain.</p>
                 </td>
               </tr>
-            ) : filteredList.map((item) => {
+            ) : filteredList.map((item, index) => {
               const available = item.stok_tersedia;
               const total = item.stok_total;
               return (
                 <tr key={item.id} className="hover:bg-gray-50 transition">
-                  <td className="p-3 pl-4">
+                  <td className="p-3 pl-4 tabular-nums text-gray-600">{index + 1}</td>
+                  <td className="p-3">
                     <div className="w-12 h-9 rounded-lg overflow-hidden border border-gray-200 bg-gray-100">
                       <img
                         loading="lazy"
@@ -318,7 +334,14 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                       />
                     </div>
                   </td>
-                  <td className="p-3 font-medium text-[#334155] text-xs uppercase">{item.kode}</td>
+                  <td className="p-3 text-slate-700">
+                    <span className="block whitespace-nowrap text-xs font-medium uppercase">{item.kode}</span>
+                    <button type="button" aria-label={`Lihat kode unit ${item.nama}`}
+                      onClick={() => { setUnitResult(null); setUnitItem(item); }}
+                      className="min-h-11 whitespace-nowrap text-xs font-medium text-blue-800 hover:underline">
+                      Lihat kode unit
+                    </button>
+                  </td>
                   <td className="p-3">
                     <span className="font-medium text-gray-900 block text-sm leading-tight">{item.nama}</span>
                     <span className="text-xs text-gray-500 mt-0.5 block">
@@ -367,6 +390,32 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
           </tbody>
         </table>
       </div>
+
+      {unitItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 p-4">
+          <div ref={unitDialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="unit-codes-title"
+            className="w-full max-w-md rounded-xl bg-white p-5 shadow-lg">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 id="unit-codes-title" className="font-semibold text-slate-900">Kode unit {unitItem.nama}</h3>
+                <p className="text-sm text-slate-600">SKU {unitItem.kode}</p>
+              </div>
+              <button type="button" aria-label="Tutup kode unit" onClick={closeUnits} className="grid min-h-11 min-w-11 place-items-center rounded hover:bg-slate-100"><X className="h-5 w-5" /></button>
+            </div>
+            {unitResult === null ? <p role="status" className="mt-3 text-sm">Memuat kode unit…</p>
+              : 'error' in unitResult ? <p role="alert" className="mt-3 text-sm text-red-700">{unitResult.error}</p>
+              : unitResult.codes.length === 0 ? <p className="mt-3 text-sm">Belum ada unit dalam inventaris.</p>
+              : <ol className="mt-3 max-h-[60vh] divide-y overflow-y-auto text-sm">
+                {unitResult.codes.map((code, index) => (
+                  <li key={code} className="flex items-center gap-4 px-2 py-2">
+                    <span className="w-8 shrink-0 tabular-nums text-slate-600">{index + 1}.</span>
+                    <code className="break-all">{code}</code>
+                  </li>
+                ))}
+              </ol>}
+          </div>
+        </div>
+      )}
 
       {/* Modal */}
       {isModalOpen && (

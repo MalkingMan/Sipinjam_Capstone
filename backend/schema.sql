@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS barang (
   stok_tersedia INT DEFAULT 0,
   status ENUM('aktif', 'perawatan', 'nonaktif') DEFAULT 'aktif',
   spesifikasi JSON,
-  FOREIGN KEY (kategori_id) REFERENCES kategori(id) ON DELETE SET NULL
+  CONSTRAINT fk_barang_kategori FOREIGN KEY (kategori_id) REFERENCES kategori(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS peminjaman (
@@ -68,9 +68,12 @@ CREATE TABLE IF NOT EXISTS peminjaman (
   status ENUM('menunggu_surat', 'menunggu_verifikasi', 'menunggu', 'disetujui', 'dipinjam', 'selesai', 'terlambat', 'ditolak', 'dibatalkan', 'tidak_diambil') DEFAULT 'menunggu_surat',
   tgl_ambil_aktual VARCHAR(50),
   koreksi_pengambilan LONGTEXT,
+  alur_harian JSON,
   tgl_pengajuan VARCHAR(50) NOT NULL,
   tgl_mulai VARCHAR(50) NOT NULL,
   tgl_kembali_rencana VARCHAR(50) NOT NULL,
+  jam_ambil CHAR(5),
+  jam_kembali CHAR(5),
   tgl_kembali_aktual VARCHAR(50),
   keperluan VARCHAR(200) NOT NULL,
   kategori_kegiatan VARCHAR(50),
@@ -93,8 +96,9 @@ CREATE TABLE IF NOT EXISTS peminjaman (
   surat_identitas_jenis VARCHAR(10),
   penanggung_jawab_id VARCHAR(50),
   surat_nomor VARCHAR(100),
-  FOREIGN KEY (peminjam_id) REFERENCES users(id) ON DELETE CASCADE,
-  FOREIGN KEY (approver_id) REFERENCES users(id) ON DELETE SET NULL
+  surat_snapshot JSON,
+  CONSTRAINT fk_peminjaman_peminjam FOREIGN KEY (peminjam_id) REFERENCES users(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_peminjaman_approver FOREIGN KEY (approver_id) REFERENCES users(id) ON DELETE RESTRICT
 );
 
 CREATE TABLE IF NOT EXISTS peminjaman_items (
@@ -104,10 +108,11 @@ CREATE TABLE IF NOT EXISTS peminjaman_items (
   barang_id VARCHAR(50) NOT NULL,
   jumlah INT NOT NULL DEFAULT 1,
   kondisi_kembali ENUM('baik', 'rusak_ringan', 'rusak_berat', 'hilang'),
+  jumlah_kondisi_kembali JSON,
   catatan_kondisi TEXT,
   PRIMARY KEY (peminjaman_id, barang_id),
   FOREIGN KEY (peminjaman_id) REFERENCES peminjaman(id) ON DELETE CASCADE,
-  FOREIGN KEY (barang_id) REFERENCES barang(id) ON DELETE CASCADE
+  CONSTRAINT fk_items_barang FOREIGN KEY (barang_id) REFERENCES barang(id) ON DELETE RESTRICT
 );
 
 CREATE TABLE IF NOT EXISTS permintaan_reset_password (

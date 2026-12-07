@@ -1,3 +1,6 @@
+import PickupProof from "./components/PickupProof";
+import RegisterView from './components/RegisterView';
+import AdminAccounts from './components/AdminAccounts';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -9,7 +12,6 @@ import { getCurrentUser, setCurrentUser, getPeminjaman, getDaftarPinjam, saveDaf
 import { apiLogout } from './data/api';
 import { normalizeTab } from './navigation';
 import LoginView from "./components/LoginView";
-import RegisterView from "./components/RegisterView";
 import Navbar from "./components/Navbar";
 import PeminjamDashboard from "./components/PeminjamDashboard";
 import KatalogBarang from "./components/KatalogBarang";
@@ -18,14 +20,23 @@ import PeminjamanSaya from "./components/PeminjamanSaya";
 import AdminDashboard from "./components/AdminDashboard";
 import AdminInventaris from "./components/AdminInventaris";
 import AdminPengaturanSurat from "./components/AdminPengaturanSurat";
+import AdminKalenderLayanan from "./components/AdminKalenderLayanan";
 import AdminRiwayatPeminjaman from "./components/AdminRiwayatPeminjaman";
 import EditAkunView from "./components/EditAkunView";
 import CetakTemplateKosongView from "./components/CetakTemplateKosongView";
 import CetakSuratView from "./components/CetakSuratView";
 import DaftarPinjamSheet from "./components/DaftarPinjamSheet";
-import { getBarang } from "./data/db";
+import { getBarang, getServiceCalendar } from "./data/db";
 import { X, ClipboardList, CloudOff } from "lucide-react";
 import { useAccessibleDialog } from "./useAccessibleDialog";
+import { getAvailableQuantityForPeriod, getLoanScheduleError, suggestPickupTime } from './dateAvailability';
+import type { LoanSchedule, ScheduleAvailability } from './dateAvailability';
+import { readLoanSchedule, writeLoanSchedule } from './loanDraft';
+
+function loadLoanSchedule(userId?: string) {
+  const schedule = readLoanSchedule(userId);
+  return { ...schedule, jamAmbil: schedule.jamAmbil || suggestPickupTime(schedule.tglMulai, new Date(), getServiceCalendar()) };
+}
 
 export default function App() {
   const validTab = (value: string) => normalizeTab(value, getCurrentUser()?.role);
@@ -54,7 +65,6 @@ export default function App() {
       window.removeEventListener('popstate', syncTabFromUrl);
     };
   }, []);
-  const [showRegister, setShowRegister] = useState(false);
   const [selectedPJMDetail, setSelectedPJMDetail] = useState<Peminjaman | null>(null);
   const [, setRefreshKey] = useState<number>(0);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -93,6 +103,17 @@ export default function App() {
 
   const [daftarPinjam, setDaftarPinjam] = useState<DetailPeminjaman[]>(() => getDaftarPinjam(currentUser?.id));
   const [isDaftarPinjamOpen, setIsDaftarPinjamOpen] = useState(false);
+  const [loanSchedule, setLoanSchedule] = useState(() => loadLoanSchedule(currentUser?.id));
+  const scheduleIssue = getLoanScheduleError(loanSchedule, new Date(), getServiceCalendar());
+  const stockForSchedule: ScheduleAvailability = (barang) => scheduleIssue ? null : getAvailableQuantityForPeriod(
+    barang, loanSchedule.tglMulai, loanSchedule.tglKembali, getPeminjaman(), undefined, loanSchedule.jamAmbil, loanSchedule.jamKembali
+  );
+
+  const handleLoanScheduleChange = (schedule: LoanSchedule) => {
+    if (!currentUser) return;
+    setLoanSchedule(schedule);
+    writeLoanSchedule(currentUser.id, schedule);
+  };
 
   useEffect(() => {
     if (currentUser) saveDaftarPinjam(daftarPinjam, currentUser.id);
@@ -118,10 +139,11 @@ export default function App() {
     setCurrentUser(user);
     if (!await hydrateFromBackend()) { setCurrentUser(null); throw new Error('Data dashboard belum dapat dimuat. Periksa koneksi lalu coba lagi.'); }
     setDaftarPinjam(getDaftarPinjam(user.id));
+    setLoanSchedule(loadLoanSchedule(user.id));
     setIsDaftarPinjamOpen(false);
     setUser(user);
     setSyncError(null);
-    setShowRegister(false);
+    if (window.location.pathname === '/pengaturan-akun') history.replaceState(null, '', '/');
     navigate('dashboard', true);
   };
 
@@ -146,15 +168,8 @@ export default function App() {
   };
 
   if (!currentUser) {
-    if (showRegister) {
-      return (
-        <RegisterView
-          onBack={() => setShowRegister(false)}
-          onSuccess={handleLogin}
-        />
-      );
-    }
-    return <LoginView onLoginSuccess={handleLogin} onShowRegister={() => setShowRegister(true)} />;
+    if (window.location.pathname === '/pengaturan-akun') return <RegisterView onBack={() => window.location.assign('/')} onSuccess={handleLogin} />;
+    return <LoginView onLoginSuccess={handleLogin} />;
   }
 
   const allBarang = getBarang();
@@ -176,6 +191,8 @@ export default function App() {
       case 'menunggu': return 'Menunggu Verifikasi';
       case 'menunggu_verifikasi': return 'Menunggu Verifikasi';
       case 'menunggu_surat': return 'Menunggu Surat Fisik';
+      case 'kedaluwarsa': return 'Kedaluwarsa';
+      case 'tidak_diambil': return 'Tidak Diambil';
       case 'disetujui': return 'Disetujui';
       case 'dipinjam': return 'Dipinjam';
       case 'selesai': return 'Selesai';
@@ -224,7 +241,8 @@ export default function App() {
           <button type="button" onClick={() => setSyncError(null)} className="min-h-9 px-2 font-semibold underline">Tutup</button>
         </div>
       )}
-      <main id="main-content" tabIndex={-1} className="flex-1 pb-16 md:pb-6">
+      <main id="main-content" tabIndex={-1} className={`flex-1 pb-16 ${currentUser.role === 'admin' ? 'lg:pb-6' : 'md:pb-6'}`}>
+        {activeTab === "admin_accounts" && currentUser.role === "admin" && <AdminAccounts currentUserId={currentUser.id} />}
         {activeTab === "dashboard" && currentUser.role !== "admin" && (
           <PeminjamDashboard
             key={currentUser.id}
@@ -246,6 +264,10 @@ export default function App() {
           <KatalogBarang
             daftarPinjam={daftarPinjam}
             onAddDaftarPinjam={handleUpdateDaftarPinjam}
+            schedule={loanSchedule}
+            onScheduleChange={handleLoanScheduleChange}
+            scheduleIssue={scheduleIssue}
+            stockForSchedule={stockForSchedule}
             isAdminPreview={currentUser.role === "admin"}
           />
         )}
@@ -254,6 +276,10 @@ export default function App() {
           <FormPeminjaman
             currentUser={currentUser}
             daftarPinjam={daftarPinjam}
+            schedule={loanSchedule}
+            onScheduleChange={handleLoanScheduleChange}
+            scheduleIssue={scheduleIssue}
+            stockForSchedule={stockForSchedule}
             onUpdateQty={handleUpdateDaftarPinjam}
             onRemoveItem={handleRemoveFromDaftar}
             clearDaftarPinjam={() => { clearDaftarPinjam(currentUser.id); setDaftarPinjam([]); }}
@@ -292,6 +318,7 @@ export default function App() {
         {activeTab === "admin_pengaturan" && currentUser.role === "admin" && (
           <AdminPengaturanSurat />
         )}
+        {activeTab === "admin_kalender_layanan" && currentUser.role === "admin" && <AdminKalenderLayanan />}
 
         {activeTab === "admin_riwayat" && currentUser.role === "admin" && (
           <AdminRiwayatPeminjaman />
@@ -311,6 +338,8 @@ export default function App() {
         isOpen={isDaftarPinjamOpen}
         onClose={() => setIsDaftarPinjamOpen(false)}
         items={daftarPinjam}
+        schedule={loanSchedule}
+        stockForSchedule={stockForSchedule}
         onUpdateQty={handleUpdateDaftarPinjam}
         onProceed={() => navigate("form_peminjaman")}
       />
@@ -353,6 +382,8 @@ export default function App() {
               </div>
 
               {/* Peminjam */}
+              <PickupProof key={selectedPJMDetail.id} loan={selectedPJMDetail} editable={currentUser.role !== "admin" && selectedPJMDetail.peminjam_id === currentUser.id} />
+
               <div className="border border-gray-100 rounded-lg p-3 space-y-1 bg-white">
                 <p className="font-medium text-gray-900">
                   Pemohon: {selectedPJMDetail.peminjam_nama}
@@ -379,15 +410,16 @@ export default function App() {
                 })}
               </div>
 
+
               {/* Dates */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="p-2.5 border border-gray-100 rounded-lg bg-gray-50">
                   <span className="text-xs text-gray-500 block font-medium uppercase tracking-wide">Ambil Barang</span>
-                  <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{selectedPJMDetail.tgl_mulai}</span>
+                  <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{selectedPJMDetail.tgl_mulai}{selectedPJMDetail.jam_ambil && ` · ${selectedPJMDetail.jam_ambil} WIB`}</span>
                 </div>
                 <div className="p-2.5 border border-gray-100 rounded-lg bg-gray-50">
                   <span className="text-xs text-gray-500 block font-medium uppercase tracking-wide">Harus Kembali</span>
-                  <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{selectedPJMDetail.tgl_kembali_rencana}</span>
+                  <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{selectedPJMDetail.tgl_kembali_rencana}{selectedPJMDetail.jam_kembali && ` · ${selectedPJMDetail.jam_kembali} WIB`}</span>
                 </div>
               </div>
 

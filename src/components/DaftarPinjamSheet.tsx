@@ -3,16 +3,20 @@ import { DetailPeminjaman } from '../types';
 import { getBarang } from '../data/db';
 import { X, Trash2, Minus, Plus, ShoppingBag } from 'lucide-react';
 import { useAccessibleDialog } from '../useAccessibleDialog';
+import type { LoanSchedule, ScheduleAvailability } from '../dateAvailability';
+import { fmtShortDate } from '../utils';
 
 interface DaftarPinjamSheetProps {
   isOpen: boolean;
   onClose: () => void;
   items: DetailPeminjaman[];
+  schedule: LoanSchedule;
+  stockForSchedule: ScheduleAvailability;
   onUpdateQty: (barangId: string, jumlah: number) => void;
   onProceed: () => void;
 }
 
-export default function DaftarPinjamSheet({ isOpen, onClose, items, onUpdateQty, onProceed }: DaftarPinjamSheetProps) {
+export default function DaftarPinjamSheet({ isOpen, onClose, items, schedule, stockForSchedule, onUpdateQty, onProceed }: DaftarPinjamSheetProps) {
   const allBarang = getBarang();
   const closeSheet = useCallback(() => onClose(), [onClose]);
   const sheetRef = useAccessibleDialog<HTMLDivElement>(isOpen, closeSheet);
@@ -49,9 +53,14 @@ export default function DaftarPinjamSheet({ isOpen, onClose, items, onUpdateQty,
               <p className="text-xs text-gray-500">Tambahkan barang dari Katalog</p>
             </div>
           ) : (
-            items.map((item) => {
+            <>
+              <p className="text-sm text-slate-700">{schedule.tglMulai && schedule.tglKembali && schedule.jamAmbil && schedule.jamKembali
+                ? `Ambil ${fmtShortDate(schedule.tglMulai)} ${schedule.jamAmbil} WIB · Kembali ${fmtShortDate(schedule.tglKembali)} ${schedule.jamKembali} WIB`
+                : 'Lengkapi jadwal di katalog atau formulir untuk melihat stok tersedia.'}</p>
+              {items.map((item) => {
               const b = allBarang.find(brx => brx.id === item.barang_id);
               if (!b) return null;
+              const available = stockForSchedule(b);
 
               return (
                 <div key={item.barang_id} className="bg-white p-3 rounded-xl border border-gray-200 flex gap-3">
@@ -71,7 +80,10 @@ export default function DaftarPinjamSheet({ isOpen, onClose, items, onUpdateQty,
                   <div className="flex-1 flex flex-col justify-between">
                     <div>
                       <h3 className="font-medium text-sm text-gray-900 leading-tight">{b.nama}</h3>
-                      <span className="text-xs text-gray-500 mt-0.5 inline-block">Stok fisik: {b.stok_total} (ketersediaan tanggal diperiksa di formulir)</span>
+                      <p className={`mt-0.5 text-xs ${available !== null && item.jumlah > available ? 'text-red-700' : 'text-slate-700'}`}>
+                        {available === null ? 'Periksa lagi jadwal pengambilan dan pengembalian.' : `${available} unit tersedia pada jadwal ini`}
+                        {available !== null && item.jumlah > available && ' · Sesuaikan jumlah atau jadwal'}
+                      </p>
                     </div>
                     <div className="flex items-center justify-between mt-2">
                       {/* Stepper */}
@@ -85,11 +97,10 @@ export default function DaftarPinjamSheet({ isOpen, onClose, items, onUpdateQty,
                         </button>
                         <span className="text-xs font-medium w-4 text-center">{item.jumlah}</span>
                         <button
-                          onClick={() => {
-                            if (item.jumlah < b.stok_total) onUpdateQty(item.barang_id, item.jumlah + 1);
-                          }}
+                          disabled={item.jumlah >= (available ?? 0)}
+                          onClick={() => onUpdateQty(item.barang_id, item.jumlah + 1)}
                           aria-label={`Tambah jumlah ${b.nama}`}
-                          className="w-11 h-11 flex items-center justify-center hover:bg-gray-200 rounded-md transition text-[#334155]"
+                          className="w-11 h-11 flex items-center justify-center hover:bg-gray-200 rounded-md transition text-[#334155] disabled:opacity-40"
                         >
                           <Plus className="w-3 h-3" />
                         </button>
@@ -105,7 +116,8 @@ export default function DaftarPinjamSheet({ isOpen, onClose, items, onUpdateQty,
                   </div>
                 </div>
               );
-            })
+            })}
+            </>
           )}
         </div>
 

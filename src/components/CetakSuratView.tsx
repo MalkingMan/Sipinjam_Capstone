@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { getBarang, getPeminjaman, getPengaturanSurat, getCurrentUser, reserveLetterNumber } from "../data/db";
+import { getPeminjaman, getCurrentUser, reserveLetterNumber } from "../data/db";
 import { Peminjaman } from "../types";
 import { ArrowLeft, Printer } from "lucide-react";
-import { getLocalDateString } from '../dateAvailability';
+import SchoolLetterhead from './SchoolLetterhead';
+import { fmtShortDate } from '../utils';
 
 export default function CetakSuratView({
   loanId,
@@ -15,8 +16,6 @@ export default function CetakSuratView({
   const [numberError, setNumberError] = useState<string | null>(null);
   const [isNumberLoading, setIsNumberLoading] = useState(false);
   const [retry, setRetry] = useState(0);
-  const allBarang = getBarang();
-  const settings = getPengaturanSurat();
 
   useEffect(() => {
     let active = true;
@@ -25,10 +24,13 @@ export default function CetakSuratView({
     const data = getPeminjaman().find(l => l.id === loanId && (user?.role === 'admin' || l.peminjam_id === user?.id));
     if (!data) { setNumberError('Pengajuan tidak ditemukan atau tidak dapat diakses.'); return; }
     setLoan(data);
-    if (!data.surat_nomor) {
+    if (data.status === 'kedaluwarsa') {
+      setIsNumberLoading(false); setNumberError('Jadwal pengajuan sudah kedaluwarsa. Revisi pengajuan untuk mencetak surat baru.'); return;
+    }
+    if (!data.surat_nomor || !data.surat_snapshot) {
       setIsNumberLoading(true);
       reserveLetterNumber(loanId)
-        .then(result => { if (active) setLoan({ ...data, surat_nomor: result.surat_nomor }); })
+        .then(result => { if (active) setLoan({ ...data, ...result }); })
         .catch(error => { if (active) setNumberError(error.message); })
         .finally(() => { if (active) setIsNumberLoading(false); });
     } else setIsNumberLoading(false);
@@ -38,7 +40,7 @@ export default function CetakSuratView({
   if(isNumberLoading) return <div role="status" className="p-6 text-center">Menyiapkan nomor surat…</div>;
   if(numberError && loan) return <div className="p-6 space-y-3"><p role="alert" className="text-red-700">{numberError}</p><button type="button" onClick={()=>setRetry(n=>n+1)} className="min-h-11 rounded-lg border px-4">Coba Lagi</button><button type="button" onClick={onBack} className="min-h-11 rounded-lg border px-4">Kembali</button></div>;
 
-  if (!loan)
+  if (!loan || !loan.surat_snapshot)
     return (
       <div className="p-8 text-center text-slate-500">
         <p role="alert">{numberError || 'Memuat pengajuan…'}</p>
@@ -73,6 +75,11 @@ export default function CetakSuratView({
 
   const handlePrint = () => {
     if (isNumberLoading) return;
+    const latest = getPeminjaman().find(item => item.id === loan.id);
+    if (latest?.status === 'kedaluwarsa' || (latest && (latest.alur_harian?.revisi?.length || 0) !== (loan.alur_harian?.revisi?.length || 0))) {
+      setNumberError('Surat ini sudah kedaluwarsa atau direvisi. Muat ulang pratinjau sebelum mencetak.');
+      return;
+    }
     if (!loan.surat_nomor) {
       setNumberError('Nomor surat belum tersedia. Sambungkan backend lalu buka ulang halaman ini.');
       return;
@@ -80,18 +87,14 @@ export default function CetakSuratView({
     window.print();
   };
 
-  const organizationName = loan.organisasi_nama ? `${loan.organisasi_nama} — SMAN 1 Sentolo` : loan.kategori_kegiatan === 'osis'
+  const { isi: letter, penandatangan: settings, tanggal_terbit, tanggal_dicatat } = loan.surat_snapshot;
+  const organizationName = letter.organisasi_nama ? `${letter.organisasi_nama} — SMAN 1 Sentolo` : letter.kategori_kegiatan === 'osis'
     ? 'OSIS SMAN 1 Sentolo'
-    : loan.kategori_kegiatan === 'ekskul'
-      ? `${loan.ekstra_nama || 'Ekstrakurikuler'} SMAN 1 Sentolo`
-      : loan.peminjam_role === 'guru'
+    : letter.kategori_kegiatan === 'ekskul'
+      ? `${letter.ekstra_nama || 'Ekstrakurikuler'} SMAN 1 Sentolo`
+      : letter.peminjam_role === 'guru'
         ? 'Guru SMAN 1 Sentolo'
-        : loan.peminjam_kelas || 'Peminjam SMAN 1 Sentolo';
-  const letterheadTitle = loan.organisasi_nama ? loan.organisasi_nama.toUpperCase() : loan.kategori_kegiatan === 'osis'
-    ? 'ORGANISASI SISWA INTRA SEKOLAH'
-    : loan.kategori_kegiatan === 'ekskul'
-      ? `EKSTRAKURIKULER ${loan.ekstra_nama?.toUpperCase() || ''}`
-      : 'SMA NEGERI 1 SENTOLO';
+        : letter.peminjam_kelas || 'Peminjam SMAN 1 Sentolo';
 
   return (
     <div className="bg-[#E5E7EB] min-h-screen relative font-['Times_New_Roman',_Times,_serif] text-[#1a1a1a] pb-10">
@@ -113,6 +116,12 @@ export default function CetakSuratView({
         </button>
       </div>
 
+      {!tanggal_terbit && (
+        <p className="mx-auto mb-4 max-w-3xl px-4 font-sans text-sm text-gray-700 print:hidden">
+          Salinan surat lama dicatat pada {fmtShortDate(tanggal_dicatat)}. Tanggal terbit dan data penandatangan awal tidak tercatat dalam salinan ini.
+        </p>
+      )}
+
       <style>{`
         @media print {
           body { background: #FFFFFF; }
@@ -126,32 +135,7 @@ export default function CetakSuratView({
       {/* A4 Page Container */}
       <div className="print-container bg-white mx-auto my-4 sm:my-8 p-4 sm:p-10 w-full max-w-[21cm] min-h-[29.7cm] shadow-md relative text-[11.5pt] leading-[1.4]">
         {/* KOP SURAT */}
-        <div className="flex items-center gap-4 border-b-2 border-[#1a1a1a] pb-1 mb-1">
-          <div className="w-[78px] h-[78px] border-[1.5px] border-[#1a1a1a] rounded-full flex items-center justify-center shrink-0 object-cover overflow-hidden">
-            {settings.logo_sekolah ? (
-              <img
-                src={settings.logo_sekolah}
-                alt="Logo SMAN 1"
-                className="w-[85%] h-[85%] object-contain"
-              />
-            ) : (
-              <span className="text-[8px] font-bold text-center">SMAN 1</span>
-            )}
-          </div>
-          <div className="flex-1 text-center">
-            <div className="font-bold text-[14pt] tracking-wider">
-              {letterheadTitle}
-            </div>
-            <div className="font-bold text-[17pt] tracking-wider leading-tight">
-              SMA NEGERI 1 SENTOLO
-            </div>
-            <div className="text-[9.5pt] italic mt-0.5">
-              Jl. Sentolo-Muntilan Km. 1, Sentolo, Kulon Progo, Kode Pos 55664
-              Telp. (0274) 7723565
-            </div>
-          </div>
-        </div>
-        <div className="border-b-[0.75px] border-[#1a1a1a] mb-6"></div>
+        <SchoolLetterhead />
 
         {/* META */}
         <div className="mb-5">
@@ -187,7 +171,7 @@ export default function CetakSuratView({
           <p>
             Sehubungan dengan kegiatan{" "}
             <strong>
-              {loan.surat_nama_kegiatan?.toUpperCase() || loan.keperluan}
+              {letter.surat_nama_kegiatan?.toUpperCase() || letter.keperluan}
             </strong>{" "}
             yang akan kami laksanakan pada:
           </p>
@@ -197,33 +181,38 @@ export default function CetakSuratView({
           <div className="grid grid-cols-[75px_10px_1fr] gap-1 mb-0.5">
             <span>Hari</span>
             <span>:</span>
-            <span>{loan.surat_hari || "-"}</span>
+            <span>{new Intl.DateTimeFormat('id-ID', { weekday: 'long', timeZone: 'Asia/Jakarta' }).format(new Date((letter.surat_tanggal_kegiatan || letter.tgl_mulai) + 'T12:00:00+07:00'))}</span>
           </div>
           <div className="grid grid-cols-[75px_10px_1fr] gap-1 mb-0.5">
             <span>Tanggal</span>
             <span>:</span>
             <span>
-              {getFormatDate(loan.surat_tanggal_kegiatan || loan.tgl_mulai)}
+              {fmtShortDate(letter.surat_tanggal_kegiatan || letter.tgl_mulai)}
             </span>
           </div>
           <div className="grid grid-cols-[75px_10px_1fr] gap-1 mb-0.5">
             <span>Waktu</span>
             <span>:</span>
             <span>
-              {loan.surat_waktu_mulai || "-"} WIB s.d.{" "}
-              {loan.surat_waktu_selesai || "-"} WIB
+              {letter.surat_waktu_mulai || "-"} WIB s.d.{" "}
+              {letter.surat_waktu_selesai || "-"} WIB
             </span>
           </div>
           <div className="grid grid-cols-[75px_10px_1fr] gap-1 mb-0.5">
             <span>Tempat</span>
             <span>:</span>
-            <span>{loan.surat_tempat || "SMAN 1 Sentolo"}</span>
+            <span>{letter.surat_tempat || "SMAN 1 Sentolo"}</span>
           </div>
         </div>
 
         <div className="text-justify mb-3">
           <p>Maka dengan ini, {organizationName} bermaksud meminjam:</p>
         </div>
+
+        {letter.jam_ambil && letter.jam_kembali && <div className="mb-3 text-[11pt]">
+          <p>Pengambilan barang {fmtShortDate(letter.tgl_mulai)}, pukul {letter.jam_ambil} WIB.</p>
+          <p>Pengembalian barang {fmtShortDate(letter.tgl_kembali_rencana)}, pukul {letter.jam_kembali} WIB.</p>
+        </div>}
 
         {/* TABLE */}
         <table className="w-full border-collapse mb-6 text-[11pt]">
@@ -241,15 +230,14 @@ export default function CetakSuratView({
             </tr>
           </thead>
           <tbody>
-            {loan.items && loan.items.map((item, idx) => {
-              const matchedProp = allBarang.find((b) => b.id === item.barang_id);
+            {letter.items.map((item, idx) => {
               return (
                 <tr key={`item-${idx}`}>
                   <td className="border border-[#1a1a1a] p-1.5 text-center h-8">
                     {idx + 1}
                   </td>
                   <td className="border border-[#1a1a1a] p-1.5 h-8">
-                    {item.barang_nama || matchedProp?.nama || 'Barang'}
+                    {item.barang_nama || 'Barang'}
                   </td>
                   <td className="border border-[#1a1a1a] p-1.5 text-center h-8">
                     {item.jumlah} unit
@@ -259,10 +247,10 @@ export default function CetakSuratView({
             })}
             
             {/* Blank rows up to min 5 rows if items are fewer */}
-            {Array.from({ length: Math.max(0, 5 - (loan.items?.length || 0)) }).map((_, idx) => (
+            {Array.from({ length: Math.max(0, 5 - letter.items.length) }).map((_, idx) => (
               <tr key={`empty-${idx}`}>
                 <td className="border border-[#1a1a1a] p-1.5 text-center h-8">
-                  {(loan.items?.length || 0) + idx + 1}
+                  {letter.items.length + idx + 1}
                 </td>
                 <td className="border border-[#1a1a1a] p-1.5 h-8"></td>
                 <td className="border border-[#1a1a1a] p-1.5 text-center h-8"></td>
@@ -280,7 +268,7 @@ export default function CetakSuratView({
 
         {/* SIGNOFF & SIGNATURES */}
         <div className="text-right mb-6 text-[11.5pt]">
-          Sentolo, {getFormatDate(getLocalDateString())}
+          {tanggal_terbit ? `Sentolo, ${getFormatDate(tanggal_terbit)}` : 'Salinan arsip · tanggal terbit tidak tercatat'}
         </div>
 
         <div className="grid grid-cols-2 gap-x-8 gap-y-[90px] text-[11.5pt]">
@@ -295,13 +283,13 @@ export default function CetakSuratView({
           </div>
 
           <div className="text-center">
-            <div className="mb-[60px]">{loan.kategori_kegiatan === 'kelas' ? 'Guru Penanggung Jawab,' : loan.kategori_kegiatan === 'ekskul' ? 'Pembina / Pelatih,' : 'Penanggung Jawab Kegiatan,'}</div>
+            <div className="mb-[60px]">{letter.kategori_kegiatan === 'kelas' ? 'Guru Penanggung Jawab,' : letter.kategori_kegiatan === 'ekskul' ? 'Pembina / Pelatih,' : 'Penanggung Jawab Kegiatan,'}</div>
             <div className="font-bold underline underline-offset-2">
-              {loan.surat_ketua_panitia || loan.peminjam_nama}
+              {letter.surat_ketua_panitia || letter.peminjam_nama}
             </div>
-            <div className="text-[10.5pt] mt-0.5">
-              {(loan.surat_identitas_jenis || (loan.peminjam_role === 'guru' ? 'nip' : 'nis')) === 'lainnya' ? loan.surat_nis_ketua || '' : `${(loan.surat_identitas_jenis || (loan.peminjam_role === 'guru' ? 'nip' : 'nis')).toUpperCase()} ${loan.surat_nis_ketua || '-'}`}
-            </div>
+            {letter.kategori_kegiatan !== 'osis' && <div className="text-[10.5pt] mt-0.5">
+              {(letter.surat_identitas_jenis || (letter.peminjam_role === 'guru' ? 'nip' : 'nis')) === 'lainnya' ? letter.surat_nis_ketua || '' : `${(letter.surat_identitas_jenis || (letter.peminjam_role === 'guru' ? 'nip' : 'nis')).toUpperCase()} ${letter.surat_nis_ketua || '-'}`}
+            </div>}
           </div>
 
           <div className="col-span-2 flex justify-center text-center mt-[-40px]">

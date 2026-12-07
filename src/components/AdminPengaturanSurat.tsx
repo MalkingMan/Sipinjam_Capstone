@@ -84,7 +84,7 @@ export default function AdminPengaturanSurat() {
                 <input id="logo_sekolah" type="file" accept="image/jpeg,image/png,image/webp" onChange={handleLogoUpload} className="hidden" />
               </label>
               <p className="text-xs text-gray-500 mt-2 max-w-xs leading-relaxed">
-                Rekomendasi rasio 1:1, transparan (PNG). Logo akan dicetak pada pojok kiri atas surat.
+                Rekomendasi rasio 1:1, transparan (PNG). Logo disimpan sebagai identitas sekolah; kop cetak memakai lambang resmi dari dokumen KOP SEKOLAH 2025.
               </p>
             </div>
           </div>

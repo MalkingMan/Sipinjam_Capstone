@@ -1,3 +1,7 @@
+import PickupProof from "./PickupProof";
+import LoanNextStep, { pickupLabel } from './LoanNextStep';
+import StockAdjustmentForm from './StockAdjustmentForm';
+import { loanDays, loanDeadlines, schoolClock, serviceHours, serviceIssue } from '../../shared/loan-time.js';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -5,12 +9,13 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { User, Peminjaman, Barang } from '../types';
-import { getPeminjaman, getBarang, actOnLoan, LoanAction, hydrateFromBackend } from '../data/db';
+import { getPeminjaman, getBarang, getServiceCalendar, actOnLoan, extendLoan, LoanAction, hydrateFromBackend } from '../data/db';
 import { fmtTgl } from '../utils';
-import { getLocalDateString } from '../dateAvailability';
 import ConfirmDialog from './ConfirmDialog';
 import PickupCorrectionDialog from './PickupCorrectionDialog';
 import PickupCorrectionRecord from './PickupCorrectionRecord';
+import ReturnConditionFields from './ReturnConditionFields';
+import { jumlahPengembalian, labelKondisiKembali, type JumlahKerusakan } from '../returnConditions';
 import { useAccessibleDialog } from '../useAccessibleDialog';
 import { Clock, Boxes, AlertTriangle, Database, Check, X, Info, User as UserIcon, MessageSquare, RefreshCw, ClipboardList } from 'lucide-react';
 
@@ -21,13 +26,22 @@ interface AdminDashboardProps {
 }
 
 type BottomTab = 'menunggu' | 'disetujui' | 'dipinjam' | 'selesai' | 'semua';
+const pendingRoleLabels = { semua: 'Semua Pengajuan Menunggu', guru: 'Menunggu Guru', siswa: 'Menunggu Siswa' };
+type PendingRoleFilter = keyof typeof pendingRoleLabels;
 
 export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboardProps) {
-  const [selectedLoan, setSelectedLoan] = useState<Peminjaman | null>(null);
+  const [selection, setSelectedLoan] = useState<Peminjaman | null>(null);
+  const selectedLoan = selection && (getPeminjaman().find(loan => loan.id === selection.id && loan.version === selection.version) || selection);
   const [activeListTab, setActiveListTab] = useState<BottomTab>('menunggu');
-  const [pendingRole, setPendingRole] = useState<'siswa' | 'guru'>('guru');
-  const [adminNote, setAdminNote] = useState('');
-  const [returnConditions, setReturnConditions] = useState<Record<string, 'baik' | 'rusak_ringan' | 'rusak_berat' | 'hilang'>>({});
+  const [pendingRole, setPendingRole] = useState<PendingRoleFilter>('semua');
+  const [note, setNote] = useState({ id: '', value: '' });
+  const adminNote = selectedLoan?.id === note.id ? note.value : '';
+  const setAdminNote = (value: string) => setNote({ id: selectedLoan?.id || '', value });
+  const [proof, setProof] = useState({ id: '', version: undefined as number | undefined, value: '' });
+  const approvalProof = selectedLoan && selectedLoan.id === proof.id && selectedLoan.version === proof.version ? proof.value : '';
+  const extension = selectedLoan?.alur_harian?.perpanjangan?.at(-1);
+  const extensionQueue = getPeminjaman().filter(l => l.status === 'dipinjam' && l.alur_harian?.perpanjangan?.at(-1)?.status === 'menunggu');
+  const [returnConditions, setReturnConditions] = useState<Record<string, JumlahKerusakan>>({});
   const [returnNotes, setReturnNotes] = useState<Record<string, string>>({});
   const [isRejecting, setIsRejecting] = useState(false);
   const [isReturning, setIsReturning] = useState(false);
@@ -45,21 +59,30 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
 
   const allLoans = getPeminjaman();
   const allBarang = getBarang();
+  const clock = schoolClock();
+  const calendar = getServiceCalendar();
+  const selectedPickup = selectedLoan ? loanDeadlines(selectedLoan, clock, calendar) : null;
+  const stockBlocked = selectedLoan?.penyesuaian_stok?.status === 'perlu_penyesuaian' && !selectedPickup?.pickupClosed;
+  const selectedServiceDate = selectedLoan && clock.date < selectedLoan.tgl_mulai ? selectedLoan.tgl_mulai : clock.date;
+  const selectedService = serviceHours(calendar, selectedServiceDate);
+  const extensionIssue = extension && selectedLoan
+    ? serviceIssue(calendar, extension.tanggal_baru, extension.jam_baru || selectedLoan.jam_kembali || selectedLoan.surat_waktu_selesai || '15:30', 'return')
+    : null;
 
-  const pendingCount = allLoans.filter((l) => l.status === 'menunggu_surat' || l.status === 'menunggu_verifikasi' || l.status === 'menunggu').length;
+  const pendingLoans = allLoans.filter(l => ['menunggu_surat', 'menunggu_verifikasi', 'menunggu'].includes(l.status));
+  const pendingCount = pendingLoans.length;
   const activeCount = allLoans.filter((l) => l.status === 'dipinjam').length;
   const overdueCount = allLoans.filter((l) => l.status === 'terlambat').length;
   const approvedCount = allLoans.filter((l) => l.status === 'disetujui').length;
-  const doneCount = allLoans.filter((l) => ['selesai', 'ditolak', 'dibatalkan', 'tidak_diambil'].includes(l.status)).length;
-  const missedPickups = allLoans.filter(l => l.status === 'disetujui' && l.tgl_kembali_rencana < getLocalDateString());
+  const doneCount = allLoans.filter((l) => ['selesai', 'ditolak', 'dibatalkan', 'tidak_diambil', 'kedaluwarsa'].includes(l.status)).length;
+  const missedPickups = allLoans.filter(l => l.pengambilan_perlu_diperiksa);
   const totalItemCount = allBarang.length;
 
   const getFilteredLoans = () => {
     switch (activeListTab) {
       case 'menunggu':
-        return allLoans
-          .filter((l) => l.status === 'menunggu_surat' || l.status === 'menunggu_verifikasi' || l.status === 'menunggu')
-          .filter((l) => l.peminjam_role === pendingRole)
+        return pendingLoans
+          .filter(l => pendingRole === 'semua' || l.peminjam_role === pendingRole)
           .sort((a, b) => {
             const priorityDifference = Number(b.peminjam_role === 'guru') - Number(a.peminjam_role === 'guru');
             return priorityDifference || new Date(a.tgl_pengajuan).getTime() - new Date(b.tgl_pengajuan).getTime();
@@ -67,7 +90,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
       case 'dipinjam':
         return allLoans.filter((l) => l.status === 'dipinjam' || l.status === 'terlambat' || l.status === 'disetujui');
       case 'selesai':
-        return allLoans.filter((l) => ['selesai', 'ditolak', 'dibatalkan', 'tidak_diambil'].includes(l.status));
+        return allLoans.filter((l) => ['selesai', 'ditolak', 'dibatalkan', 'tidak_diambil', 'kedaluwarsa'].includes(l.status));
       default:
         return allLoans;
     }
@@ -81,9 +104,18 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
     if (!loan) return;
     busyRef.current = true; setBusy(true); setActionError('');
     try {
-      const items = action === 'return' ? loan.items.map(i => ({ ...i, kondisi_kembali: returnConditions[i.barang_id] || 'baik', catatan_kondisi: returnNotes[i.barang_id]?.trim() })) : undefined;
-      const result = await actOnLoan(loan, action, adminNote.trim(), items);
-      setSelectedLoan(action === 'confirm_letter' ? result.loan : null);
+      const items = action === 'return' ? loan.items.map(item => ({
+        barang_id: item.barang_id,
+        jumlah: item.jumlah,
+        jumlah_kondisi_kembali: jumlahPengembalian(item.jumlah, returnConditions[item.barang_id]),
+        catatan_kondisi: returnNotes[item.barang_id]?.trim(),
+      })) : undefined;
+      if (items?.some(item => !item.jumlah_kondisi_kembali)) {
+        setActionError('Periksa kembali jumlah barang untuk setiap kondisi.');
+        return;
+      }
+      const result = await actOnLoan(loan, action, adminNote.trim(), items, action === 'approve' ? approvalProof : undefined);
+      setSelectedLoan(action === 'confirm_letter' || action === 'deliver' ? result.loan : null);
       setAdminNote(''); setIsRejecting(false); setConfirmation(null);
       if (action === 'return') { setIsReturning(false); setReturnConditions({}); setReturnNotes({}); }
       onRefresh();
@@ -94,15 +126,27 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
       if (latest) setSelectedLoan(latest);
     } finally { busyRef.current = false; setBusy(false); }
   };
+  async function decideExtension(action: 'approve' | 'reject') {
+    if (!selectedLoan || busyRef.current) return;
+    busyRef.current = true; setBusy(true); setActionError('');
+    try {
+      const result = await extendLoan(selectedLoan, action, { note: adminNote.trim(), verifikasi_pembina: approvalProof });
+      setSelectedLoan(result.loan); setAdminNote(''); onRefresh();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Keputusan belum tersimpan.');
+      await hydrateFromBackend();
+      setSelectedLoan(getPeminjaman().find(l => l.id === selectedLoan.id) || selectedLoan);
+    } finally { busyRef.current = false; setBusy(false); }
+  }
+
   const handleApprove = (id: string) => performAction(id, 'approve');
   const handleConfirmPhysicalLetter = (id: string) => performAction(id, 'confirm_letter');
   const handleReject = (id: string) => performAction(id, 'reject');
   const handleDeliverToPeminjam = (id: string) => performAction(id, 'deliver');
 
-  const openReturnForm = (loan: Peminjaman) => {
-    const init: Record<string, 'baik' | 'rusak_ringan' | 'rusak_berat' | 'hilang'> = {};
-    loan.items.forEach((it) => { init[it.barang_id] = 'baik'; });
-    setReturnConditions(init);
+  const openReturnForm = () => {
+    setActionError('');
+    setReturnConditions({});
     setReturnNotes({});
     setIsReturning(true);
   };
@@ -129,6 +173,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
       case 'ditolak': return 'Ditolak';
       case 'dibatalkan': return 'Dibatalkan Peminjam';
       case 'tidak_diambil': return 'Tidak Diambil';
+      case 'kedaluwarsa': return 'Kedaluwarsa';
       default: return status;
     }
   };
@@ -155,16 +200,6 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
       case 'kelas': return 'Kebutuhan Kelas';
       case 'pribadi': return 'Keluarga / Pribadi';
       default: return kategori;
-    }
-  };
-
-  const getKondisiBadge = (kondisi?: string) => {
-    switch (kondisi) {
-      case 'baik': return { label: 'Baik & Bersih', cls: 'bg-green-50 text-green-700 border border-green-100' };
-      case 'rusak_ringan': return { label: 'Rusak Ringan', cls: 'bg-amber-50 text-amber-700 border border-amber-100' };
-      case 'rusak_berat': return { label: 'Rusak Berat', cls: 'bg-red-50 text-red-700 border border-red-100' };
-      case 'hilang': return { label: 'Hilang', cls: 'bg-red-100 text-red-800 border border-red-200' };
-      default: return null;
     }
   };
 
@@ -229,6 +264,10 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
 
         {/* Left: Loans List */}
         <div className="lg:col-span-2 space-y-4">
+          {extensionQueue.length > 0 && <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm space-y-2">
+            <p>{extensionQueue.length} permintaan perpanjangan menunggu keputusan.</p>
+            <button type="button" onClick={() => { setActiveListTab('dipinjam'); setAdminNote(''); setSelectedLoan(extensionQueue[0]); }} className="min-h-11 rounded-lg border px-3">Periksa Perpanjangan</button>
+          </div>}
           {missedPickups.length > 0 && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 space-y-2"><p>{missedPickups.length} pengajuan disetujui sudah melewati jadwal. Periksa apakah barang sudah diambil.</p><button type="button" onClick={() => { setActiveListTab('dipinjam'); setSelectedLoan(missedPickups[0]); }} className="min-h-11 px-3 rounded-lg border border-amber-400 font-medium">Periksa Pengambilan</button></div>}
 
           {/* Tab bar */}
@@ -264,9 +303,9 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
 
           {activeListTab === 'menunggu' && (
             <div role="group" aria-label="Antrean pengajuan berdasarkan peran" className="flex flex-wrap gap-2">
-              {(['guru', 'siswa'] as const).map(role => {
-                const count = allLoans.filter(l => l.peminjam_role === role && ['menunggu_surat', 'menunggu_verifikasi', 'menunggu'].includes(l.status)).length;
-                return <button key={role} type="button" aria-pressed={pendingRole === role} onClick={() => { setPendingRole(role); setSelectedLoan(null); }} className={`min-h-11 rounded-lg border px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 ${pendingRole === role ? 'bg-slate-700 text-white border-slate-700' : 'bg-white text-slate-700 border-gray-200 hover:bg-gray-50'}`}>{role === 'guru' ? 'Menunggu Guru' : 'Menunggu Siswa'} ({count})</button>;
+              {(Object.keys(pendingRoleLabels) as PendingRoleFilter[]).map(role => {
+                const count = role === 'semua' ? pendingCount : pendingLoans.filter(l => l.peminjam_role === role).length;
+                return <button key={role} type="button" aria-pressed={pendingRole === role} onClick={() => { setPendingRole(role); setSelectedLoan(null); }} className={`min-h-11 rounded-lg border px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 ${pendingRole === role ? 'bg-slate-700 text-white border-slate-700' : 'bg-white text-slate-700 border-gray-200 hover:bg-gray-50'}`}>{pendingRoleLabels[role]} ({count})</button>;
               })}
             </div>
           )}
@@ -347,12 +386,20 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                         {loan.status === 'disetujui' && (
                           <div className="flex items-center gap-2">
                             <span className="bg-green-50 text-green-700 text-xs font-medium px-2.5 py-0.5 rounded-full">Belum Diambil</span>
-                            <button
-                              onClick={(event) => { event.stopPropagation(); if (loan.tgl_kembali_rencana < getLocalDateString()) setCorrectionLoan(loan); else setConfirmation({ type: 'deliver', loanId: loan.id }); }}
-                              className="bg-[#334155] hover:bg-[#1E293B] text-white font-medium text-xs px-3 py-1.5 rounded-lg transition-all cursor-pointer"
-                            >
-                              {loan.tgl_kembali_rencana < getLocalDateString() ? 'Koreksi Pengambilan' : 'Sudah Diambil'}
-                            </button>
+                            {loan.penyesuaian_stok?.status === 'perlu_penyesuaian' && !loan.pengambilan_perlu_diperiksa ? (
+                              <button type="button" className="min-h-11 rounded-lg bg-amber-50 px-3 text-xs font-medium text-amber-950 hover:bg-amber-100"
+                                onClick={event => { event.stopPropagation(); setActionError(''); setSelectedLoan(loan); }}>
+                                Perlu penyesuaian stok
+                              </button>
+                            ) : loan.pengambilan_perlu_diperiksa || loanDeadlines(loan, clock, calendar).pickupOpen ? (
+                              <button
+                                type="button"
+                                onClick={(event) => { event.stopPropagation(); setActionError(''); setSelectedLoan(loan); if (loan.pengambilan_perlu_diperiksa) setCorrectionLoan(loan); else setConfirmation({ type: 'deliver', loanId: loan.id }); }}
+                                className="min-h-11 rounded-lg bg-slate-700 px-3 text-xs font-medium text-white hover:bg-slate-800"
+                              >
+                                {loan.pengambilan_perlu_diperiksa ? 'Koreksi Pengambilan' : 'Sudah Diambil'}
+                              </button>
+                            ) : <span className="text-xs text-slate-600">{pickupLabel(loan, clock)}</span>}
                           </div>
                         )}
                         {(loan.status === 'dipinjam' || loan.status === 'terlambat') && (
@@ -363,7 +410,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                               <span className="bg-red-50 text-red-700 text-xs font-medium px-2.5 py-0.5 rounded-full">Terlambat</span>
                             )}
                             <button
-                              onClick={() => { setSelectedLoan(loan); setIsRejecting(false); openReturnForm(loan); }}
+                              onClick={() => { setSelectedLoan(loan); setIsRejecting(false); openReturnForm(); }}
                               className="bg-[#16A34A] hover:bg-[#15803D] text-white font-medium text-xs px-3 py-1.5 rounded-lg transition-all cursor-pointer"
                             >
                               Sudah Dikembalikan
@@ -376,6 +423,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                         {loan.status === 'ditolak' && (
                           <span className="bg-red-50 text-red-600 text-xs font-medium px-2.5 py-0.5 rounded-full">Ditolak</span>
                         )}
+                        {loan.status === 'kedaluwarsa' && <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs text-gray-700">Kedaluwarsa</span>}
                         {loan.status === 'tidak_diambil' && <span className="bg-gray-100 text-gray-700 text-xs font-medium px-2.5 py-0.5 rounded-full">Tidak Diambil</span>}
                       </>
                     )}
@@ -428,12 +476,12 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                 {/* Dates */}
                 <div className="flex justify-between items-center bg-gray-50 p-2.5 rounded-lg border border-gray-100">
                   <div>
-                    <span className="text-[10px] text-gray-500 block font-medium uppercase">Mulai Pinjam</span>
-                    <span className="font-semibold text-gray-700">{fmtTgl(selectedLoan.tgl_mulai)}</span>
+                    <span className="text-[10px] text-gray-500 block font-medium uppercase">Rencana Pengambilan</span>
+                    <span className="font-semibold text-gray-700">{fmtTgl(selectedLoan.tgl_mulai)}{selectedLoan.jam_ambil && ` · ${selectedLoan.jam_ambil} WIB`}</span>
                   </div>
                   <div className="text-right">
                     <span className="text-[10px] text-gray-500 block font-medium uppercase">Rencana Kembali</span>
-                    <span className="font-semibold text-gray-700">{fmtTgl(selectedLoan.tgl_kembali_rencana)}</span>
+                    <span className="font-semibold text-gray-700">{fmtTgl(selectedLoan.tgl_kembali_rencana)}{selectedLoan.jam_kembali && ` · ${selectedLoan.jam_kembali} WIB`}</span>
                   </div>
                 </div>
 
@@ -460,6 +508,10 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                     })}
                   </div>
                 </div>
+
+                <LoanNextStep loan={selectedLoan} admin />
+                {stockBlocked && <StockAdjustmentForm key={`${selectedLoan.id}:${selectedLoan.version}`} loan={selectedLoan} goods={allBarang} onSaved={setSelectedLoan} />}
+                {selectedLoan.alur_harian?.verifikasi_pembina && <p className="rounded-lg bg-slate-50 p-3 text-sm">Persetujuan pembina diperiksa oleh {selectedLoan.alur_harian.verifikasi_pembina.petugas_nama}. Bukti {selectedLoan.alur_harian.verifikasi_pembina.bukti}.</p>}
 
                 {/* Surat fisik harus diterima sebelum pengajuan dapat diverifikasi. */}
                 {selectedLoan.status === 'menunggu_surat' && (
@@ -518,6 +570,10 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                             className="w-full py-1.5 px-3 bg-gray-50 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-blue-400"
                           />
                         </div>
+                        {loanDays(selectedLoan.tgl_mulai, selectedLoan.tgl_kembali_rencana) > 7 && <label className="block text-sm">
+                          Bukti persetujuan wali kelas atau pembina (wajib)
+                          <textarea value={approvalProof} maxLength={1000} onChange={e => setProof({ id: selectedLoan.id, version: selectedLoan.version, value: e.target.value })} className="mt-1 w-full rounded-lg border p-2" placeholder="Nama pemberi persetujuan dan rujukan surat atau tanggal konfirmasi" />
+                        </label>}
                         <div className="flex gap-2">
                           <button
                             onClick={() => setIsRejecting(true)}
@@ -527,6 +583,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                             Tolak
                           </button>
                           <button
+                            disabled={busy || (loanDays(selectedLoan.tgl_mulai, selectedLoan.tgl_kembali_rencana) > 7 && !approvalProof.trim())}
                             onClick={() => setConfirmation({ type: 'approve', loanId: selectedLoan.id })}
                             className="flex-1 py-2 bg-[#16A34A] text-white font-medium rounded-lg hover:bg-[#15803D] transition-all cursor-pointer flex items-center justify-center gap-1 text-xs"
                           >
@@ -546,23 +603,52 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                       <Check className="w-3.5 h-3.5" />
                       Telah Disetujui TU
                     </p>
-                    <p className="text-gray-600">{selectedLoan.tgl_kembali_rencana < getLocalDateString() ? 'Jadwal sudah berlalu. Catat kondisi pengambilan sebenarnya melalui koreksi.' : 'Siswa/Guru bersangkutan siap mengambil inventaris fisik.'}</p>
-                    <button
-                      onClick={() => selectedLoan.tgl_kembali_rencana < getLocalDateString() ? setCorrectionLoan(selectedLoan) : setConfirmation({ type: 'deliver', loanId: selectedLoan.id })}
-                      className="w-full py-2 bg-[#334155] text-white font-medium rounded-lg hover:bg-[#1E293B] transition cursor-pointer mt-1 text-xs"
-                    >
-                      {selectedLoan.tgl_kembali_rencana < getLocalDateString() ? 'Koreksi Pengambilan' : 'Konfirmasi Barang Sudah Diambil'}
-                    </button>
+                    {!stockBlocked && (selectedLoan.pengambilan_perlu_diperiksa || selectedPickup?.pickupOpen ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActionError('');
+                          if (selectedLoan.pengambilan_perlu_diperiksa) setCorrectionLoan(selectedLoan);
+                          else setConfirmation({ type: 'deliver', loanId: selectedLoan.id });
+                        }}
+                        className="min-h-11 w-full rounded-lg bg-slate-700 px-3 text-xs font-medium text-white hover:bg-slate-800"
+                      >
+                        {selectedLoan.pengambilan_perlu_diperiksa ? 'Koreksi Pengambilan' : 'Konfirmasi Barang Sudah Diambil'}
+                      </button>
+                    ) : (
+                      <p className="rounded-md bg-amber-50 p-2.5 text-sm text-amber-900">
+                        {selectedPickup?.pickupClosed
+                          ? 'Batas pengambilan sudah lewat. Muat ulang data untuk memeriksa pengambilan.'
+                          : selectedService
+                            ? `Jam layanan pengambilan pada ${fmtTgl(selectedServiceDate)} pukul ${selectedService.open}–${selectedService.close} WIB.`
+                            : `TU tutup pada ${fmtTgl(selectedServiceDate)}. Periksa tanggal layanan berikutnya.`}
+                      </p>
+                    ))}
                   </div>
                 )}
 
+                {extension?.status === 'menunggu' && selectedLoan.status === 'dipinjam' && <section className="rounded-lg border bg-slate-50 p-3 text-sm space-y-3">
+                  <h3 className="font-semibold">Permintaan perpanjangan</h3>
+                  <p>Kembali {fmtTgl(extension.tanggal_lama)} → {fmtTgl(extension.tanggal_baru)}{extension.jam_baru && ` pukul ${extension.jam_baru} WIB`}</p>
+                  <p>{extension.alasan}</p>
+                  {extensionIssue && <p className="rounded-md bg-amber-50 p-2 text-amber-900">{extensionIssue}</p>}
+                  <label className="block">Catatan keputusan (wajib untuk penolakan)<textarea maxLength={1000} value={adminNote} onChange={e => setAdminNote(e.target.value)} className="mt-1 w-full rounded-lg border bg-white p-2" /></label>
+                  {loanDays(selectedLoan.tgl_mulai, extension.tanggal_baru) > 7 && <label className="block">Bukti persetujuan wali kelas atau pembina (wajib untuk persetujuan)<textarea maxLength={1000} value={approvalProof} onChange={e => setProof({ id: selectedLoan.id, version: selectedLoan.version, value: e.target.value })} className="mt-1 w-full rounded-lg border bg-white p-2" /></label>}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" disabled={busy || !adminNote.trim()} onClick={() => void decideExtension('reject')} className="min-h-11 rounded-lg border px-3 disabled:opacity-40">Tolak perpanjangan</button>
+                    <button type="button" disabled={busy || Boolean(extensionIssue) || (loanDays(selectedLoan.tgl_mulai, extension.tanggal_baru) > 7 && !approvalProof.trim())} onClick={() => void decideExtension('approve')} className="min-h-11 rounded-lg bg-slate-700 px-3 text-white disabled:opacity-40">Setujui perpanjangan</button>
+                  </div>
+                </section>}
+
                 {/* BORROWED → RETURN */}
+                <PickupProof key={selectedLoan.id} loan={selectedLoan} reviewable />
                 <PickupCorrectionRecord loan={selectedLoan} />
                 {selectedLoan.status === 'tidak_diambil' && <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">Pengajuan ditutup karena barang tidak pernah diambil.</p>}
                 {(selectedLoan.status === 'dipinjam' || selectedLoan.status === 'terlambat') && (
                   <div className="pt-3 border-t border-gray-100">
+                    {selectedLoan.status === 'dipinjam' && selectedLoan.tgl_ambil_aktual && <p className="mb-2 text-sm text-green-800" role="status">Pengambilan tercatat pada {fmtTgl(selectedLoan.tgl_ambil_aktual)}{selectedLoan.jam_ambil_aktual && ` pukul ${selectedLoan.jam_ambil_aktual} WIB`}. Status sekarang Dipinjam.</p>}
                     <button
-                      onClick={() => openReturnForm(selectedLoan)}
+                        onClick={openReturnForm}
                       className="w-full py-2.5 bg-[#16A34A] hover:bg-[#15803D] text-white font-medium rounded-lg cursor-pointer transition-all flex items-center justify-center gap-1.5 text-xs"
                     >
                       <RefreshCw className="w-4 h-4" />
@@ -661,17 +747,9 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                   const nama = it.barang_nama || allBarang.find((b) => b.id === it.barang_id)?.nama || 'Barang';
                   return (
                     <div key={it.barang_id} className="bg-gray-50 border border-gray-200 rounded-lg p-2.5 space-y-1.5">
-                      <span className="block text-xs font-medium text-gray-700">{nama} <span className="text-gray-500">(×{it.jumlah})</span></span>
-                      <select aria-label={"Kondisi " + nama} value={returnConditions[it.barang_id] || 'baik'}
-                        onChange={(e) => setReturnConditions((prev) => ({ ...prev, [it.barang_id]: e.target.value as any }))}
-                        className="w-full bg-white border border-gray-200 py-2 px-2 rounded-lg font-medium text-xs text-gray-800"
-                      >
-                        <option value="baik">Kondisi Baik & Bersih</option>
-                        <option value="rusak_ringan">Rusak Ringan (Kembali ke Stok)</option>
-                        <option value="rusak_berat">Rusak Berat (Ditarik dari Stok)</option>
-                        <option value="hilang">Hilang (Ditarik dari Stok)</option>
-                      </select>
-                      <textarea aria-label={"Catatan kondisi " + nama} rows={2} placeholder="Catatan untuk barang ini (opsional)"
+                       <ReturnConditionFields nama={nama} jumlah={it.jumlah} kerusakan={returnConditions[it.barang_id]}
+                         onChange={value => setReturnConditions(prev => ({ ...prev, [it.barang_id]: value }))} />
+                       <textarea aria-label={"Catatan kondisi " + nama} rows={2} maxLength={1000} placeholder="Catatan untuk barang ini (opsional)"
                         value={returnNotes[it.barang_id] || ''}
                         onChange={(e) => setReturnNotes((prev) => ({ ...prev, [it.barang_id]: e.target.value }))}
                         className="w-full p-2 border border-gray-200 rounded-lg text-xs bg-white text-gray-800"
@@ -765,12 +843,12 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                   <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{fmtTgl(detailLoan.tgl_pengajuan)}</span>
                 </div>
                 <div className="p-2.5 border border-gray-100 rounded-lg bg-gray-50">
-                  <span className="text-[11px] text-gray-500 block font-medium uppercase tracking-wide">Mulai Pinjam</span>
-                  <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{fmtTgl(detailLoan.tgl_mulai)}</span>
+                  <span className="text-[11px] text-gray-500 block font-medium uppercase tracking-wide">Rencana Pengambilan</span>
+                  <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{fmtTgl(detailLoan.tgl_mulai)}{detailLoan.jam_ambil && ` · ${detailLoan.jam_ambil} WIB`}</span>
                 </div>
                 <div className="p-2.5 border border-gray-100 rounded-lg bg-gray-50">
                   <span className="text-[11px] text-gray-500 block font-medium uppercase tracking-wide">Rencana Kembali</span>
-                  <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{fmtTgl(detailLoan.tgl_kembali_rencana)}</span>
+                  <span className="font-semibold text-gray-800 block mt-0.5 text-sm">{fmtTgl(detailLoan.tgl_kembali_rencana)}{detailLoan.jam_kembali && ` · ${detailLoan.jam_kembali} WIB`}</span>
                 </div>
                 <div className="p-2.5 border border-gray-100 rounded-lg bg-gray-50">
                   <span className="text-[11px] text-gray-500 block font-medium uppercase tracking-wide">Kembali Aktual</span>
@@ -786,7 +864,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                 </span>
                 {detailLoan.items.map((it, idx) => {
                   const match = allBarang.find((b) => b.id === it.barang_id);
-                  const kondisi = getKondisiBadge(it.kondisi_kembali);
+                   const kondisi = labelKondisiKembali(it);
                   return (
                     <div key={idx} className="p-2.5 rounded-lg bg-gray-50 border border-gray-100 space-y-1.5">
                       <div className="flex justify-between items-center gap-2">
@@ -796,7 +874,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] text-gray-500">Kondisi saat kembali</span>
                         {kondisi ? (
-                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${kondisi.cls}`}>{kondisi.label}</span>
+                           <span className="text-right text-xs font-medium text-gray-700">{kondisi}</span>
                         ) : (
                           <span className="text-[11px] text-gray-500 italic">Belum dikembalikan</span>
                         )}
@@ -819,6 +897,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                 </div>
               )}
 
+              <PickupProof loan={detailLoan} reviewable />
               <PickupCorrectionRecord loan={detailLoan} />
               {/* Rincian Pengembalian (selesai) */}
               {detailLoan.status === 'selesai' && (

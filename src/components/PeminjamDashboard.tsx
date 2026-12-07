@@ -1,3 +1,5 @@
+import LoanNextStep, { pickupLabel } from './LoanNextStep';
+import { canUploadPickupProof, schoolClock } from '../../shared/loan-time.js';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -6,7 +8,7 @@
 import { User, Peminjaman, Barang } from '../types';
 import { getPeminjaman, getBarang, getKategori } from '../data/db';
 import { fmtTgl } from '../utils';
-import { Plus, Boxes, ClipboardList, TrendingUp, CheckCircle2, Clock, AlertTriangle, AlertCircle, HelpCircle } from 'lucide-react';
+import { Plus, Boxes, ClipboardList, TrendingUp, CheckCircle2, Clock, AlertTriangle, AlertCircle, HelpCircle, Upload } from 'lucide-react';
 
 interface PeminjamDashboardProps {
   key?: any;
@@ -25,7 +27,9 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
   const activeLoans = myLoans.filter((l) => l.status === 'dipinjam' || l.status === 'terlambat');
   const waitingLoans = myLoans.filter((l) => l.status === 'menunggu_surat' || l.status === 'menunggu_verifikasi' || l.status === 'menunggu');
   const finishedLoans = myLoans.filter((l) => l.status === 'selesai');
+  const incompleteProofs = myLoans.filter(loan => canUploadPickupProof(loan) && loan.verifikasi_bukti?.status !== 'terverifikasi');
 
+  const reminders = activeLoans.filter(loan => loan.status === 'terlambat' || loan.tgl_kembali_rencana === schoolClock().date);
   const now = new Date();
   const semesterStartMonth = now.getMonth() < 6 ? 0 : 6;
   const semesterStart = [now.getFullYear(), String(semesterStartMonth + 1).padStart(2, '0'), '01'].join('-');
@@ -118,6 +122,44 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
         </div>
       </div>
 
+      {incompleteProofs.length > 0 && (
+        <section aria-labelledby="pickup-proof-reminder" className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950">
+          <div>
+            <h3 id="pickup-proof-reminder" className="font-semibold">Bukti pengambilan belum lengkap</h3>
+            <p className="mt-1 text-sm">Unggah surat bertanda tangan. TU memeriksa surat sebelum menyimpannya sebagai arsip.</p>
+          </div>
+          <ul className="divide-y divide-amber-200">
+            {incompleteProofs.map(loan => {
+              const needsCorrection = loan.verifikasi_bukti?.status === 'perlu_perbaikan';
+              const waiting = Boolean(loan.bukti_pengambilan) && !needsCorrection;
+              const action = waiting ? 'Lihat Bukti' : needsCorrection ? 'Perbaiki Bukti' : 'Unggah Surat Bertanda Tangan';
+              return (
+                <li key={loan.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <div className="min-w-0 break-words text-sm">
+                    <p className="font-semibold">{loan.kode} · {loan.keperluan}</p>
+                    <p>{waiting ? 'Menunggu verifikasi TU' : needsCorrection ? 'TU meminta perbaikan surat' : 'Belum diunggah'}</p>
+                  </div>
+                  <button type="button" onClick={() => onSelectPeminjaman(loan)}
+                    aria-label={`${action} untuk ${loan.kode}`}
+                    className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-slate-700 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800">
+                    {!waiting && <Upload aria-hidden="true" className="h-4 w-4 shrink-0" />}
+                    {action}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
+      {reminders.length > 0 && <section aria-labelledby="loan-reminders" className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-3">
+        <h3 id="loan-reminders" className="font-semibold text-amber-950">Pengingat pengembalian</h3>
+        {reminders.map(loan => <div key={loan.id} className="space-y-1">
+          <button type="button" onClick={() => onSelectPeminjaman(loan)} className="min-h-11 text-left font-semibold underline">{loan.kode} · {loan.keperluan}</button>
+          <LoanNextStep loan={loan} />
+        </div>)}
+      </section>}
+
       {/* Main Sections */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
@@ -157,7 +199,7 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
               {myLoans.slice(0, 3).map((loan) => {
                 const steps = ['Diajukan', 'Surat diterima', 'Disetujui', 'Diambil', 'Kembali'];
                 const stepIdx = getStepIndex(loan.status);
-                const isRejectedOrDelayed = loan.status === 'ditolak' || loan.status === 'dibatalkan' || loan.status === 'terlambat' || loan.status === 'tidak_diambil';
+                const isRejectedOrDelayed = loan.status === 'ditolak' || loan.status === 'dibatalkan' || loan.status === 'terlambat' || loan.status === 'tidak_diambil' || loan.status === 'kedaluwarsa';
 
                 return (
                   <div key={loan.id} className="bg-white border border-gray-200 rounded-xl p-4 hover:border-gray-300 transition-colors">
@@ -184,8 +226,9 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
                         <span className="bg-amber-50 text-amber-700 text-xs font-medium px-2.5 py-0.5 rounded-full whitespace-nowrap">Menunggu Verifikasi</span>
                       )}
                       {loan.status === 'disetujui' && (
-                        <span className="bg-green-50 text-green-700 text-xs font-medium px-2.5 py-0.5 rounded-full whitespace-nowrap">Disetujui</span>
+                        <span className="bg-green-50 text-green-700 text-xs font-medium px-2.5 py-0.5 rounded-full whitespace-nowrap">{pickupLabel(loan)}</span>
                       )}
+                      {loan.status === 'kedaluwarsa' && <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs text-gray-700">Kedaluwarsa</span>}
                       {loan.status === 'tidak_diambil' && <span className="bg-gray-100 text-gray-700 text-xs font-medium px-2.5 py-0.5 rounded-full whitespace-nowrap">Tidak Diambil</span>}
                       {loan.status === 'dipinjam' && (
                         <span className="bg-blue-50 text-blue-700 text-xs font-medium px-2.5 py-0.5 rounded-full whitespace-nowrap">Dipinjam</span>
@@ -268,25 +311,7 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
                       </div>
                     )}
 
-                    {loan.status === 'disetujui' && (
-                      <div className="mt-3 p-2.5 bg-green-50 text-green-700 rounded-lg text-xs border border-green-100 flex gap-1.5 items-start">
-                        <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                        <div>
-                          <p className="font-medium">Barang siap diambil di Ruang TU!</p>
-                          <p className="text-gray-600 mt-0.5">Tunjukkan kode pengajuan kepada <strong>petugas Tata Usaha</strong>.</p>
-                        </div>
-                      </div>
-                    )}
-
-                    {loan.status === 'terlambat' && (
-                      <div className="mt-3 p-2.5 bg-red-50 text-red-700 rounded-lg text-xs border border-red-100 flex gap-1.5 items-start">
-                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                        <div>
-                          <p className="font-medium">Batas Pengembalian Terlewati!</p>
-                          <p className="text-gray-600 mt-0.5">Harap segera kembalikan barang ke Ruang TU.</p>
-                        </div>
-                      </div>
-                    )}
+                    <LoanNextStep loan={loan} />
 
                     {/* Detail button */}
                     <div className="mt-3 pt-2.5 border-t border-gray-100 flex justify-end">
@@ -355,7 +380,11 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
               </li>
               <li className="flex items-start gap-2">
                 <span className="w-5 h-5 bg-gray-100 text-gray-600 font-medium rounded-full flex items-center justify-center shrink-0 text-[10px]">4</span>
-                <span>Kembalikan tepat waktu agar tercatat di lembaran pengembalian.</span>
+                <span>Unggah surat bertanda tangan setelah TU mengonfirmasi pengambilan.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <span className="w-5 h-5 bg-gray-100 text-gray-600 font-medium rounded-full flex items-center justify-center shrink-0 text-[10px]">5</span>
+                <span>Kembalikan barang sesuai jadwal.</span>
               </li>
             </ul>
           </div>
