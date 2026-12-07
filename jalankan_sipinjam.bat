@@ -1,4 +1,5 @@
 @echo off
+setlocal
 title SIPINJAM - Sistem Peminjaman SMAN 1 Sentolo
 color 0B
 cls
@@ -10,6 +11,12 @@ echo.
 
 :: Pindah ke folder tempat file batch ini berada
 cd /d "%~dp0"
+
+:: Gunakan Node.js proyek jika sudah dipasang di .local-tools.
+set "SIPINJAM_NODE_VERSION="
+if exist ".nvmrc" set /p SIPINJAM_NODE_VERSION=<".nvmrc"
+set "SIPINJAM_NODE_DIR=%~dp0.local-tools\node-v%SIPINJAM_NODE_VERSION%-win-x64"
+if exist "%SIPINJAM_NODE_DIR%\node.exe" if exist "%SIPINJAM_NODE_DIR%\npm.cmd" set "PATH=%SIPINJAM_NODE_DIR%;%PATH%"
 
 :: Cek apakah 'npm' ada di PATH
 where npm >nul 2>nul
