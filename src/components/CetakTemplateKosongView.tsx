@@ -2,6 +2,7 @@
 import React from "react";
 import { getPengaturanSurat } from "../data/db";
 import { ArrowLeft, Printer } from "lucide-react";
+import SchoolLetterhead from './SchoolLetterhead';
 
 export default function CetakTemplateKosongView({ onBack }: { onBack: () => void }) {
   const settings = getPengaturanSurat();
@@ -40,31 +41,7 @@ export default function CetakTemplateKosongView({ onBack }: { onBack: () => void
       {/* A4 Page Container */}
       <div className="print-container bg-white mx-auto my-4 sm:my-8 p-4 sm:p-10 w-full max-w-[21cm] min-h-[29.7cm] shadow-md relative text-[11.5pt] leading-[1.4]">
         {/* KOP SURAT */}
-        <div className="flex items-center gap-4 border-b-2 border-[#1a1a1a] pb-1 mb-1">
-          <div className="w-[78px] h-[78px] border-[1.5px] border-[#1a1a1a] rounded-full flex items-center justify-center shrink-0 object-cover overflow-hidden">
-            {settings.logo_sekolah ? (
-              <img
-                src={settings.logo_sekolah}
-                alt="Logo SMAN 1"
-                className="w-[85%] h-[85%] object-contain"
-              />
-            ) : (
-              <span className="text-[8px] font-bold text-center">SMAN 1</span>
-            )}
-          </div>
-          <div className="flex-1 text-center">
-            <h1 className="font-bold text-[14pt] leading-tight m-0">
-              SMA NEGERI 1 SENTOLO
-            </h1>
-            <p className="text-[10pt] leading-tight m-0 mt-1">
-              Alamat: Jl. Sentolo-Muntilan Km. 1, Sentolo, Kulon Progo, Kode Pos 55664
-            </p>
-            <p className="text-[10pt] leading-tight m-0">
-              Telp: (0274) 7723565
-            </p>
-          </div>
-        </div>
-        <div className="border-b-[1.5px] border-[#1a1a1a] pb-1 mb-6"></div>
+        <SchoolLetterhead />
 
         {/* DETAILS */}
         <div className="flex justify-between mb-6">
