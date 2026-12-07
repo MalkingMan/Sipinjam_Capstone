@@ -7,9 +7,10 @@ interface Props {
   value: string;
   allowed: string[];
   onChange: (value: string) => void;
+  error?: string;
 }
 
-export default function SchoolTimePicker({ id, label, value, allowed, onChange }: Props) {
+export default function SchoolTimePicker({ id, label, value, allowed, onChange, error }: Props) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -30,9 +31,10 @@ export default function SchoolTimePicker({ id, label, value, allowed, onChange }
   }, [open]);
   return <div ref={root} className="min-w-0 relative" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setOpen(false); }}>
     <label htmlFor={id} className="mb-1.5 block text-xs font-medium text-[var(--sip-muted)]">{label}</label>
-    <button ref={trigger} id={id} type="button" disabled={!allowed.length} aria-expanded={open} aria-controls={`${id}-picker`} onClick={() => setOpen(v => !v)} className="flex min-h-11 w-full items-center justify-between gap-1 rounded-[7px] border border-[var(--sip-border)] bg-white px-2 text-sm text-[var(--sip-ink)] disabled:opacity-50 sm:px-3">
+    <button ref={trigger} id={id} type="button" disabled={!allowed.length} aria-expanded={open} aria-controls={`${id}-picker`} aria-invalid={error ? true : undefined} aria-describedby={error ? id + '-issue' : undefined} onClick={() => setOpen(v => !v)} className="flex min-h-11 w-full items-center justify-between gap-1 rounded-[7px] border border-[var(--sip-border)] bg-white px-2 text-sm text-[var(--sip-ink)] disabled:opacity-50 sm:px-3">
       <span>{validValue ? value : 'Pilih waktu'}</span><Clock aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--sip-blue)]" />
     </button>
+    {error && <p id={id + '-issue'} className="mt-1 text-sm text-red-700">{error}</p>}
     {open && allowed.length > 0 && <div id={`${id}-picker`} role="group" aria-label={`Pilih ${label}`} className="absolute top-full left-0 mt-1 z-30 w-56 max-w-full rounded-[7px] border border-[var(--sip-border)] bg-white p-3 shadow-lg">
       <div className="grid grid-cols-2 gap-3">
         <label className="text-xs font-medium text-gray-600">Jam<select ref={hourControl} size={5} value={hour} aria-label={`Jam ${label}`} className="mt-1 w-full rounded border border-gray-200 bg-white p-1 text-sm text-gray-900 focus:outline-2 focus:outline-slate-600" onChange={event => {

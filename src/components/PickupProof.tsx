@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { Peminjaman } from '../types';
 import { pickupProofPreviewUrl, pickupProofUrl } from '../data/api';
 import { getPeminjaman, hydrateFromBackend, reviewPickupProof, uploadPickupProof } from '../data/db';
@@ -18,12 +18,14 @@ export default function PickupProof({ loan, editable = false, reviewable = false
   const [checkedSignature, setCheckedSignature] = useState(false);
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
+  const correctionId = useId();
   const previewRequest = useRef<AbortController | null>(null);
   const current = getPeminjaman().find(item => item.id === loan.id) || loan;
   const attached = Boolean(current.bukti_pengambilan);
   const proof = current.verifikasi_bukti;
   const pickupConfirmed = canUploadPickupProof(current);
   const verified = proof?.status === 'terverifikasi';
+  const needsCorrection = proof?.status === 'perlu_perbaikan';
   const canEdit = editable && pickupConfirmed && !verified;
   const canReview = reviewable && pickupConfirmed && attached && (!proof || proof.status === 'menunggu_verifikasi');
   const proofVersion = proof?.versi ?? 0;
@@ -106,33 +108,45 @@ export default function PickupProof({ loan, editable = false, reviewable = false
 
   if (!attached && !pickupConfirmed) return null;
 
+  const statusLabel = verified ? 'Bukti terverifikasi dan diarsipkan'
+    : !pickupConfirmed ? 'Lampiran tersimpan · menunggu konfirmasi pengambilan'
+      : needsCorrection ? 'Perlu perbaikan'
+        : attached ? 'Menunggu verifikasi TU' : 'Belum diunggah';
+  const statusStyle = verified ? 'bg-green-50 text-green-800'
+    : needsCorrection && pickupConfirmed ? 'bg-amber-50 text-amber-900'
+      : attached ? 'bg-blue-50 text-blue-800' : 'bg-slate-100 text-slate-700';
+  const inlineCorrection = canEdit && needsCorrection && Boolean(proof?.catatan);
+
   return (
     <section className="space-y-2 rounded-lg border border-gray-200 bg-white p-3 text-left text-sm">
       <h3 className="font-semibold text-slate-900">Surat bukti pengambilan</h3>
       <div className="flex flex-wrap items-center gap-x-3">
-        <p className={verified ? 'font-medium text-green-800' : 'font-medium text-amber-900'} role="status">
-          {verified ? 'Bukti terverifikasi dan diarsipkan' : !pickupConfirmed ? 'Lampiran tersimpan · menunggu konfirmasi pengambilan' : proof?.status === 'perlu_perbaikan' ? 'Bukti belum lengkap · perlu perbaikan'
-            : attached ? 'Bukti belum lengkap · menunggu verifikasi TU' : 'Bukti belum lengkap · belum diunggah'}
+        <p className={`rounded-md px-2 py-1 text-xs font-semibold ${statusStyle}`} role="status">
+          {statusLabel}
         </p>
         {canReview ? <button type="button" onClick={() => void openReview()} disabled={sending || Boolean(preview)}
           className="inline-flex min-h-11 items-center font-medium text-blue-800 underline disabled:opacity-50">Tampilkan surat untuk diperiksa</button>
           : attached && <a className="inline-flex min-h-11 items-center font-medium text-blue-800 underline" href={pickupProofUrl(loan.id)}>Unduh surat</a>}
       </div>
-      {proof?.catatan && <p className="whitespace-pre-wrap break-words text-slate-700">Catatan TU: {proof.catatan}</p>}
+      {proof?.catatan && !inlineCorrection && <p className="whitespace-pre-wrap break-words text-slate-700">Catatan TU: {proof.catatan}</p>}
       {canEdit && (
-        <>
+        <div className="space-y-2">
           {!attached && <p className="text-slate-700">Wajib unggah foto atau scan surat yang sudah ditandatangani saat serah terima. TU menyimpannya sebagai arsip.</p>}
           <label className="block text-slate-700">
             Pilih PDF, JPG, atau PNG (maksimal 2 MB, PDF hingga 20 halaman)
-            <input ref={input} type="file" accept=".pdf,.jpg,.jpeg,.png" disabled={sending}
+            <input ref={input} type="file" accept=".pdf,.jpg,.jpeg,.png" disabled={sending} aria-describedby={inlineCorrection ? correctionId : undefined}
               className="mt-1 block min-h-11 w-full rounded-md border border-gray-300 p-2"
               onChange={event => { setError(''); setFile(event.target.files?.[0] ?? null); }} />
           </label>
-          <button type="button" onClick={() => void upload()} disabled={!file || sending}
+          {inlineCorrection && <div id={correctionId} className="rounded-md bg-amber-50 p-3 text-amber-900">
+            <p className="font-semibold">Catatan perbaikan dari TU</p>
+            <p className="mt-1 whitespace-pre-wrap break-words">{proof?.catatan}</p>
+          </div>}
+          <button type="button" onClick={() => void upload()} disabled={!file || sending} aria-describedby={inlineCorrection ? correctionId : undefined}
             className="min-h-11 rounded-lg bg-slate-700 px-3 text-white hover:bg-slate-800 disabled:opacity-50">
-            {sending ? 'Mengunggah…' : attached ? 'Ganti surat' : 'Unggah surat bertanda tangan'}
+            {sending ? 'Mengunggah…' : needsCorrection ? 'Unggah ulang' : attached ? 'Ganti surat' : 'Unggah surat bertanda tangan'}
           </button>
-        </>
+        </div>
       )}
       {canReview && <div className="space-y-2 border-t border-slate-200 pt-3">
         {!preview && <p className="text-slate-700" aria-live="polite">{sending ? 'Membuka surat…' : 'Buka surat versi ini sebelum mencatat keputusan.'}</p>}

@@ -71,15 +71,24 @@ export function loanDeadlines(loan, clock = schoolClock(), calendar = DEFAULT_SE
 }
 
 export function scheduleError(loan, now = new Date(), calendar = DEFAULT_SERVICE_CALENDAR) {
-  const { tgl_mulai: start, tgl_kembali_rencana: end, jam_ambil: pickup, jam_kembali: back, surat_tanggal_kegiatan: event, surat_waktu_mulai: begins, surat_waktu_selesai: ends } = loan;
+  const { tgl_mulai: start, tgl_kembali_rencana: end, jam_ambil: pickup, jam_kembali: back } = loan;
   const serviceError = serviceIssue(calendar, start, pickup, 'pickup') || serviceIssue(calendar, end, back, 'return');
   if (serviceError) return serviceError;
   const clock = schoolClock(now);
   const from = `${start}T${pickup}`, until = `${end}T${back}`;
   if (from <= `${clock.date}T${clock.time}`) return 'Pilih tanggal dan jam pengambilan yang belum lewat.';
   if (until <= from) return 'Jadwal pengembalian harus setelah jadwal pengambilan.';
-  if (!validSchoolTime(begins) || !validSchoolTime(ends) || ends <= begins) return 'Pilih jam kegiatan yang valid. Jam selesai harus setelah jam mulai.';
-  if (!event || `${event}T${begins}` < from || `${event}T${ends}` > until) return 'Jadwal kegiatan harus berada di antara jadwal pengambilan dan pengembalian.';
+  return activityScheduleIssue(loan)?.message ?? null;
+}
+
+export function activityScheduleIssue(loan) {
+  const { tgl_mulai: start, tgl_kembali_rencana: end, jam_ambil: pickup, jam_kembali: back, surat_tanggal_kegiatan: date, surat_waktu_mulai: begins, surat_waktu_selesai: ends } = loan;
+  const outsideLoan = 'Jadwal kegiatan harus berada di antara jadwal pengambilan dan pengembalian.';
+  if (!date || date < start || date > end) return { id: 'surat_tanggal', message: outsideLoan };
+  if (!validSchoolTime(begins)) return { id: 'surat_waktu_mulai', message: 'Pilih jam mulai kegiatan yang valid.' };
+  if (`${date}T${begins}` < `${start}T${pickup}` || `${date}T${begins}` >= `${end}T${back}`) return { id: 'surat_waktu_mulai', message: outsideLoan };
+  if (!validSchoolTime(ends) || ends <= begins) return { id: 'surat_waktu_selesai', message: 'Pilih jam kegiatan yang valid. Jam selesai harus setelah jam mulai.' };
+  if (`${date}T${ends}` > `${end}T${back}`) return { id: 'surat_waktu_selesai', message: outsideLoan };
   return null;
 }
 

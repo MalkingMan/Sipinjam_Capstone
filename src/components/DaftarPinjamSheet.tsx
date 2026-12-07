@@ -25,6 +25,12 @@ export default function DaftarPinjamSheet({ isOpen, onClose, items, schedule, st
 
   const totalUnit = items.reduce((acc, curr) => acc + curr.jumlah, 0);
   const totalJenis = items.length;
+  const rows = items.map(item => {
+    const barang = allBarang.find(candidate => candidate.id === item.barang_id);
+    const available = barang ? stockForSchedule(barang) : 0;
+    return { item, barang, available, exceedsStock: available !== null && item.jumlah > available };
+  });
+  const hasConflict = rows.some(row => row.exceedsStock);
 
   const hasSchedule = Boolean(schedule.tglMulai && schedule.tglKembali && schedule.jamAmbil && schedule.jamKembali);
 
@@ -65,12 +71,8 @@ export default function DaftarPinjamSheet({ isOpen, onClose, items, schedule, st
                 ) : <p className="sip-muted text-sm">Lengkapi jadwal di katalog atau formulir untuk melihat stok tersedia.</p>}
               </section>
               <ul className="sip-panel divide-y divide-[var(--sip-border)] px-3 sm:px-4">
-                {items.map(item => {
-                  const barang = allBarang.find(candidate => candidate.id === item.barang_id);
-                  if (!barang) return null;
-                  const available = stockForSchedule(barang);
-                  const exceedsStock = available !== null && item.jumlah > available;
-
+                {rows.map(({ item, barang, available, exceedsStock }) => {
+                  const name = barang?.nama ?? 'Barang tidak tersedia';
                   return (
                     <li key={item.barang_id} className="flex items-start gap-3 py-3">
                       <span className="grid size-10 shrink-0 place-items-center rounded-[7px] bg-[var(--sip-tint)] text-[var(--sip-blue)]">
@@ -78,16 +80,16 @@ export default function DaftarPinjamSheet({ isOpen, onClose, items, schedule, st
                       </span>
                       <div className="min-w-0 flex-1 space-y-2">
                         <div>
-                          <h3 className="break-words font-semibold text-[var(--sip-navy)]">{barang.nama}</h3>
-                          <p className="sip-muted text-sm">{barang.kode}</p>
+                          <h3 className="break-words font-semibold text-[var(--sip-navy)]">{name}</h3>
+                          {barang && <p className="sip-muted text-sm">{barang.kode}</p>}
                           <p className={exceedsStock ? 'text-sm text-red-700' : 'sip-muted text-sm'}>
-                            {available === null ? 'Periksa jadwal pengambilan dan pengembalian.' : `${available} unit tersedia pada jadwal ini`}
-                            {exceedsStock && ' · Sesuaikan jumlah atau jadwal'}
+                            {!barang ? 'Hapus barang ini dari daftar pinjam.' : exceedsStock ? `Diminta ${item.jumlah} unit, tersedia ${available} untuk jadwal ini.`
+                              : available === null ? 'Periksa jadwal pengambilan dan pengembalian.' : `${available} unit tersedia pada jadwal ini`}
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center rounded-[7px] border border-[var(--sip-border)] bg-[var(--sip-paper)]">
-                            <button type="button" onClick={() => onUpdateQty(item.barang_id, item.jumlah - 1)} aria-label={`Kurangi jumlah ${barang.nama}`} className="grid size-11 place-items-center rounded-[6px] text-[var(--sip-navy)] hover:bg-[var(--sip-tint)]">
+                            <button type="button" onClick={() => onUpdateQty(item.barang_id, item.jumlah - 1)} aria-label={`Kurangi jumlah ${name}`} className="grid size-11 place-items-center rounded-[6px] text-[var(--sip-navy)] hover:bg-[var(--sip-tint)]">
                               <Minus className="h-4 w-4" aria-hidden="true" />
                             </button>
                             <span className="min-w-6 text-center text-sm font-medium">{item.jumlah}</span>
@@ -95,13 +97,13 @@ export default function DaftarPinjamSheet({ isOpen, onClose, items, schedule, st
                               type="button"
                               disabled={item.jumlah >= (available ?? 0)}
                               onClick={() => onUpdateQty(item.barang_id, item.jumlah + 1)}
-                              aria-label={`Tambah jumlah ${barang.nama}`}
+                              aria-label={`Tambah jumlah ${name}`}
                               className="grid size-11 place-items-center rounded-[6px] text-[var(--sip-navy)] hover:bg-[var(--sip-tint)] disabled:opacity-40"
                             >
                               <Plus className="h-4 w-4" aria-hidden="true" />
                             </button>
                           </div>
-                          <button type="button" onClick={() => onUpdateQty(item.barang_id, 0)} aria-label={`Hapus ${barang.nama} dari daftar`} className="grid size-11 place-items-center rounded-[7px] text-red-700 hover:bg-red-50">
+                          <button type="button" onClick={() => onUpdateQty(item.barang_id, 0)} aria-label={`Hapus ${name} dari daftar`} className="grid size-11 place-items-center rounded-[7px] text-red-700 hover:bg-red-50">
                             <Trash2 className="h-4 w-4" aria-hidden="true" />
                           </button>
                         </div>
@@ -120,10 +122,16 @@ export default function DaftarPinjamSheet({ isOpen, onClose, items, schedule, st
               <span className="sip-muted">Total peminjaman</span>
               <strong className="text-[var(--sip-navy)]">{totalJenis} jenis · {totalUnit} unit</strong>
             </div>
-            <button type="button" onClick={() => { onClose(); onProceed(); }} className="sip-button w-full">
-              Lanjutkan ke form kegiatan
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </button>
+            <div>
+              <p id="cart-stock-conflict" role="status" className={hasConflict ? 'mb-2 text-sm text-red-700' : 'sr-only'}>
+                {hasConflict && 'Kurangi jumlah atau hapus barang yang stoknya kurang sebelum melanjutkan.'}
+              </p>
+              <button type="button" disabled={hasConflict} aria-describedby={hasConflict ? 'cart-stock-conflict' : undefined}
+                onClick={() => { onClose(); onProceed(); }} className="sip-button w-full">
+                Lanjutkan ke form kegiatan
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
           </footer>
         )}
       </div>

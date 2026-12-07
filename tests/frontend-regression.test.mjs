@@ -28,7 +28,7 @@ test('frontend and backend agree on disjoint, overlapping, cancelled and overdue
   }
 });
 test('pickup autofill respects the service window and the future-minute requirement in WIB', async () => {
-  const { suggestPickupTime, getLoanScheduleError } = await import(url(compile('../src/dateAvailability.ts').replace('../shared/loan-time.js', new URL('../shared/loan-time.js', import.meta.url).href)));
+  const { suggestPickupTime, getLoanScheduleError, getLoanScheduleFieldIssue } = await import(url(compile('../src/dateAvailability.ts').replace('../shared/loan-time.js', new URL('../shared/loan-time.js', import.meta.url).href)));
   const duringService = new Date('2026-12-01T14:27:41+07:00');
   assert.equal(suggestPickupTime('2026-12-01', duringService), '14:28');
   assert.equal(suggestPickupTime('2026-12-02', duringService), '14:27');
@@ -41,6 +41,12 @@ test('pickup autofill respects the service window and the future-minute requirem
   assert.equal(suggestPickupTime('2026-12-03', duringService, calendar), '16:00');
   assert.match(getLoanScheduleError({ tglMulai: '2026-12-01', tglKembali: '2026-12-02', jamAmbil: '14:28', jamKembali: '14:30' }, duringService, calendar), /TU tutup/);
   assert.equal(getLoanScheduleError({ tglMulai: '2026-12-03', tglKembali: '2026-12-03', jamAmbil: '16:30', jamKembali: '18:00' }, duringService, calendar), null);
+  const schedule = { tglMulai: '2026-12-01', tglKembali: '2026-12-01', jamAmbil: '14:28', jamKembali: '14:30' };
+  assert.equal(getLoanScheduleFieldIssue({ ...schedule, tglMulai: '' }, duringService, calendar)?.id, 'tgl_mulai');
+  assert.equal(getLoanScheduleFieldIssue({ ...schedule, jamAmbil: '' }, duringService, calendar)?.id, 'jam_ambil');
+  assert.equal(getLoanScheduleFieldIssue({ ...schedule, tglKembali: '2026-12-02' }, duringService, calendar)?.id, 'tgl_kembali');
+  assert.equal(getLoanScheduleFieldIssue({ ...schedule, jamKembali: '' }, duringService, calendar)?.id, 'jam_kembali');
+  assert.equal(getLoanScheduleFieldIssue(schedule, new Date('2026-12-01T15:29:00+07:00'), calendar)?.id, 'tgl_mulai');
 });
 test('navigation preserves valid deep links and rejects invalid/admin-only pages', async () => {
   const { normalizeTab } = await import(url(compile('../src/navigation.ts')));

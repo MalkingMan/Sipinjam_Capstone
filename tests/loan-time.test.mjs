@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loanTimeError, schoolClock, LOAN_TIME_OPTIONS, earliestLoanDate } from '../shared/loan-time.js';
+import { activityScheduleIssue, loanTimeError, schoolClock, LOAN_TIME_OPTIONS, earliestLoanDate } from '../shared/loan-time.js';
 
 test('calendar disables today once no valid start minute remains in WIB', () => {
   assert.equal(earliestLoanDate(new Date('2030-01-01T15:28:00+07:00')), '2030-01-01');
@@ -27,4 +27,14 @@ test('same-day checks use WIB and explain closed, past and reversed times', () =
   assert.equal(loanTimeError('2030-01-02', '06:00', '15:30', night), null);
   assert.match(loanTimeError('2030-01-02', '21:00', '22:00', night), /Waktu mulai/);
   assert.match(loanTimeError('2030-01-02', '07:00', '21:00', night), /Waktu selesai/);
+});
+
+test('an activity outside the loan window identifies the field that needs correction', () => {
+  const loan = { tgl_mulai: '2030-01-02', tgl_kembali_rencana: '2030-01-02', jam_ambil: '08:00', jam_kembali: '13:00',
+    surat_tanggal_kegiatan: '2030-01-02', surat_waktu_mulai: '08:00', surat_waktu_selesai: '13:00' };
+  assert.equal(activityScheduleIssue(loan), null);
+  assert.equal(activityScheduleIssue({ ...loan, surat_tanggal_kegiatan: '2030-01-03' })?.id, 'surat_tanggal');
+  assert.equal(activityScheduleIssue({ ...loan, surat_waktu_mulai: '07:59' })?.id, 'surat_waktu_mulai');
+  assert.equal(activityScheduleIssue({ ...loan, surat_waktu_selesai: '13:01' })?.id, 'surat_waktu_selesai');
+  assert.equal(activityScheduleIssue({ ...loan, surat_waktu_selesai: '08:00' })?.id, 'surat_waktu_selesai');
 });

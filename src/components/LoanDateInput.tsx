@@ -12,13 +12,14 @@ interface DateInputProps {
   className: string;
   disabledDateReason?: (date: string) => string | null;
   calendarLabel?: string;
+  error?: string;
 }
 
 const monthLabel = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const dayLabel = new Intl.DateTimeFormat('id-ID', { dateStyle: 'full', timeZone: 'UTC' });
 const dayOffsets = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
 
-function ServiceDateCalendar({ id, value, min, onChange, className, disabledDateReason, calendarLabel }: DateInputProps) {
+function ServiceDateCalendar({ id, value, min, onChange, className, disabledDateReason, calendarLabel, error }: DateInputProps) {
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(min.slice(0, 7));
   const root = useRef<HTMLDivElement>(null);
@@ -29,7 +30,7 @@ function ServiceDateCalendar({ id, value, min, onChange, className, disabledDate
   const previous = shiftDate(first, -1).slice(0, 7);
   const next = shiftDate(first, 32).slice(0, 7);
   const dates = Array.from({ length: Number(shiftDate(next + '-01', -1).slice(-2)) }, (_, i) => shiftDate(first, i));
-  const issue = value && (disabledDateReason?.(value) || (value < min ? 'Tanggal yang dipilih sudah tidak tersedia.' : null));
+  const issue = error || (value && (disabledDateReason?.(value) || (value < min ? 'Tanggal yang dipilih sudah tidak tersedia.' : null)));
 
   useEffect(() => {
     if (!open) return;
@@ -51,7 +52,7 @@ function ServiceDateCalendar({ id, value, min, onChange, className, disabledDate
     }
   }}>
     <button ref={trigger} type="button" id={id} aria-expanded={open} aria-controls={open ? id + '-calendar' : undefined}
-      aria-describedby={issue ? id + '-issue' : undefined}
+      aria-invalid={issue ? true : undefined} aria-describedby={issue ? id + '-issue' : undefined}
       onClick={() => { if (!open) setMonth((value && value >= min ? value : min).slice(0, 7)); setOpen(!open); }}
       className={`flex items-center justify-between gap-1 ${className}`}>
       <span>{value ? fmtShortDate(value) : 'dd/mm/yy'}</span><Calendar aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--sip-blue)]" />
@@ -97,15 +98,19 @@ function ServiceDateCalendar({ id, value, min, onChange, className, disabledDate
 /** Keep the native picker for dates without individually restricted days. */
 export default function LoanDateInput(props: DateInputProps) {
   if (props.disabledDateReason) return <ServiceDateCalendar {...props} />;
-  const { id, value, min, max, onChange, className } = props;
+  const { id, value, min, max, onChange, className, error } = props;
   return (
-    <div className={`relative flex items-center justify-between focus-within:ring-2 focus-within:ring-[var(--sip-blue)] ${className}`}>
-      <span aria-hidden="true">{value ? fmtShortDate(value) : 'dd/mm/yy'}</span>
-      <Calendar aria-hidden="true" className="h-4 w-4" />
-      <input id={id} type="date" value={value} min={min} max={max} required
-        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-        onChange={e => onChange(e.target.value)}
-        onClick={e => { try { e.currentTarget.showPicker?.(); } catch { /* Native control remains available. */ } }} />
-    </div>
+    <>
+      <div className={`relative flex items-center justify-between focus-within:ring-2 focus-within:ring-[var(--sip-blue)] ${className}`}>
+        <span aria-hidden="true">{value ? fmtShortDate(value) : 'dd/mm/yy'}</span>
+        <Calendar aria-hidden="true" className="h-4 w-4" />
+        <input id={id} type="date" value={value} min={min} max={max} required
+          aria-invalid={error ? true : undefined} aria-describedby={error ? id + '-issue' : undefined}
+          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+          onChange={e => onChange(e.target.value)}
+          onClick={e => { try { e.currentTarget.showPicker?.(); } catch { /* Native control remains available. */ } }} />
+      </div>
+      {error && <p id={id + '-issue'} className="mt-1 text-sm text-red-700">{error}</p>}
+    </>
   );
 }

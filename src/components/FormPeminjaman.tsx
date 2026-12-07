@@ -21,10 +21,10 @@ import {
 } from "../data/db";
 import { fmtShortDate } from "../utils";
 import LoanDateInput from './LoanDateInput';
-import { getLocalDateString, getLoanScheduleError, type LoanSchedule, type ScheduleAvailability } from "../dateAvailability";
+import { getLocalDateString, getLoanScheduleFieldIssue, type LoanSchedule, type ScheduleAvailability } from "../dateAvailability";
 import LoanScheduleFields from "./LoanScheduleFields";
 import { ApiError } from '../data/api';
-import { CIVIL_TIME_OPTIONS, scheduleError, loanDeadlines } from '../../shared/loan-time.js';
+import { CIVIL_TIME_OPTIONS, activityScheduleIssue, loanDeadlines } from '../../shared/loan-time.js';
 import SchoolTimePicker from './SchoolTimePicker';
 import {
   ArrowRight,
@@ -88,6 +88,7 @@ export default function FormPeminjaman({
   const [catatan, setCatatan] = useState(savedDraft?.fields.catatan ?? "");
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [validation, setValidation] = useState<{ firstId: string } | null>(null);
   const [submittedLoan, setSubmittedLoan] = useState<Peminjaman | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const errorRef = useRef<HTMLDivElement>(null);
@@ -100,6 +101,12 @@ export default function FormPeminjaman({
     if (submittedLoan || previousStep.current !== step) headingRef.current?.focus();
     previousStep.current = step;
   }, [step, submittedLoan]);
+  useEffect(() => {
+    if (!validation || step !== 1) return;
+    const field = document.getElementById(validation.firstId);
+    field?.focus({ preventScroll: true });
+    field?.scrollIntoView({ block: 'center' });
+  }, [step, validation]);
   const requestId = useRef(savedDraft?.pending?.id || crypto.randomUUID());
   const submitting = useRef(false);
 
@@ -140,88 +147,82 @@ export default function FormPeminjaman({
     : 0;
   const personLabel = kategoriKegiatan === 'kelas' ? 'Nama Guru Penanggung Jawab' : kategoriKegiatan === 'ekskul' ? 'Nama Pembina / Pelatih' : 'Nama Siswa Penanggung Jawab';
 
-  const validateRequiredFields = () => {
-    if (!selectedOrganisasi) return 'Pilih organisasi aktif yang tersedia.';
-    if (kategoriKegiatan !== 'osis' && !people.some(p => p.id === personId)) return kategoriKegiatan === 'kelas' ? 'Pilih guru penanggung jawab dari daftar.' : 'Pilih pelatih ekstrakurikuler dari daftar.';
-    if (!tglMulai) return "Tanggal mulai wajib diisi.";
-    if (!tglKembali) return "Tanggal pengembalian rencana wajib diisi.";
-    const timeError = scheduleError({ tgl_mulai: tglMulai, tgl_kembali_rencana: tglKembali, jam_ambil: jamAmbil, jam_kembali: jamKembali,
-      surat_tanggal_kegiatan: suratTanggal, surat_waktu_mulai: suratWaktuMulai, surat_waktu_selesai: suratWaktuSelesai }, new Date(), getServiceCalendar());
-    if (timeError) return timeError;
-    if (!keperluan.trim()) return "Harap isi deskripsi keperluan kegiatan peminjaman.";
-    if (kategoriKegiatan === 'ekskul' && !ekstrakurikuler.includes(ekstraNama)) return 'Pilih nama ekstrakurikuler.';
-    if (kategoriKegiatan === 'kelas' && !pilihanKelas.some(o => o.id === kelasId)) return 'Pilih kelas yang tersedia. Jika daftar kosong, hubungi admin TU untuk menambahkan kelas.';
-    if (needsSuratData) {
-      if (!suratNamaKegiatan.trim()) return "Harap isi nama kegiatan untuk surat.";
-      if (!suratTanggal) return "Harap pilih tanggal pelaksanaan.";
-      if (suratTanggal < tglMulai || suratTanggal > tglKembali) return "Tanggal kegiatan harus berada dalam periode peminjaman.";
-      if (!suratTempat.trim()) return "Harap isi tempat kegiatan untuk surat.";
-      if (!chairName.trim()) return `Harap isi ${personLabel.toLowerCase()}.`;
-      if (kategoriKegiatan !== 'osis' && identityType === 'nip' && !/^\d{18}$/.test(suratNisKetua)) return 'NIP penanggung jawab harus terdiri dari 18 digit.';
+  const pickupScheduleIssue = getLoanScheduleFieldIssue(schedule, new Date(), getServiceCalendar());
+  const validate = () => {
+    const issues = new Map<string, string>();
+    if (!selectedOrganisasi) issues.set('kategori_kegiatan', 'Pilih organisasi aktif yang tersedia.');
+    if (!keperluan.trim()) issues.set('keperluan_field', 'Isi keperluan kegiatan peminjaman.');
+    if (kategoriKegiatan === 'ekskul' && !ekstrakurikuler.includes(ekstraNama)) issues.set('ekstra_nama', 'Pilih nama ekstrakurikuler.');
+    if (kategoriKegiatan === 'kelas' && !pilihanKelas.some(o => o.id === kelasId)) issues.set('kelas_peminjaman', 'Pilih kelas yang tersedia. Jika daftar kosong, hubungi admin TU.');
+    if (!suratNamaKegiatan.trim()) issues.set('surat_nama_kegiatan', 'Isi nama kegiatan untuk surat.');
+    if (!suratTempat.trim()) issues.set('surat_tempat', 'Isi tempat kegiatan untuk surat.');
+    if (!suratTanggal) {
+      issues.set('surat_tanggal', 'Pilih tanggal pelaksanaan kegiatan.');
+    } else if (!pickupScheduleIssue) {
+      const activityIssue = activityScheduleIssue({ tgl_mulai: tglMulai, tgl_kembali_rencana: tglKembali, jam_ambil: jamAmbil, jam_kembali: jamKembali,
+        surat_tanggal_kegiatan: suratTanggal, surat_waktu_mulai: suratWaktuMulai, surat_waktu_selesai: suratWaktuSelesai });
+      if (activityIssue) {
+        const noStartTimes = activityIssue.id === 'surat_waktu_mulai' && !eventStartTimes.length;
+        const noEndTimes = activityIssue.id === 'surat_waktu_selesai' && !eventEndTimes.length;
+        if (noStartTimes || (noEndTimes && !eventStartTimes.length)) {
+          issues.set('surat_tanggal', 'Pilih tanggal yang memiliki waktu untuk kegiatan dalam jadwal pinjam.');
+        } else if (noEndTimes) {
+          issues.set('surat_waktu_mulai', 'Pilih jam mulai yang lebih awal agar jam selesai masih dalam jadwal pinjam.');
+        } else {
+          issues.set(activityIssue.id, activityIssue.message);
+        }
+      }
     }
-    return null;
-  };
-
-  const getAvailabilityError = () => {
-    const currentBarang = getBarang();
+    if (kategoriKegiatan !== 'osis' && !person) {
+      issues.set('surat_ketua', kategoriKegiatan === 'kelas' ? 'Pilih guru penanggung jawab dari daftar.' : 'Pilih pelatih ekstrakurikuler dari daftar.');
+    } else if (!chairName.trim()) {
+      issues.set('surat_ketua', `Isi ${personLabel.toLowerCase()}.`);
+    } else if (identityType === 'nip' && !/^\d{18}$/.test(suratNisKetua)) {
+      issues.set('surat_ketua', 'NIP penanggung jawab harus terdiri dari 18 digit.');
+    }
+    if (pickupScheduleIssue) issues.set(pickupScheduleIssue.id, pickupScheduleIssue.message);
+    if (inclusiveDurationDays > 7 && !hasPembinaApproval) {
+      issues.set('persetujuan_pembina', 'Konfirmasikan persetujuan wali kelas atau pembina.');
+    }
+    if (daftarPinjam.length === 0) issues.set('form-items', 'Daftar pinjam kosong. Kembali ke katalog untuk memilih barang.');
     for (const item of daftarPinjam) {
-      const match = currentBarang.find((barang) => barang.id === item.barang_id);
-      if (!match || match.status !== "aktif") {
-        return "Terdapat barang yang tidak valid atau sedang tidak tersedia. Muat ulang katalog.";
-      }
-      const available = (stockForSchedule(match) ?? 0);
-      if (item.jumlah > available) {
-        return "Stok " + match.nama + " tidak mencukupi pada rentang tanggal tersebut. Tersedia: " + available + " unit.";
+      const match = allBarang.find(barang => barang.id === item.barang_id);
+      const id = `jumlah-${item.barang_id}`;
+      if (!match) {
+        issues.set(id, 'Barang ini tidak tersedia. Hapus dari daftar pinjam.');
+      } else if (!pickupScheduleIssue) {
+        const available = stockForSchedule(match) ?? 0;
+        if (item.jumlah > available) {
+          issues.set(id, `Diminta ${item.jumlah} unit, tersedia ${available} untuk jadwal ini.`);
+        }
       }
     }
-    return null;
+    return issues;
   };
-  const handleNextStep = (e: React.FormEvent) => {
-    e.preventDefault();
+  const issues = validation && step === 1 ? validate() : null;
+  const fieldAttrs = (id: string) => ({
+    'aria-invalid': issues?.has(id) || undefined,
+    'aria-describedby': issues?.has(id) ? id + '-issue' : undefined,
+  });
+  const fieldError = (id: string) => issues?.has(id)
+    ? <p id={id + '-issue'} className="mt-1 text-sm text-red-700">{issues.get(id)}</p>
+    : null;
+
+  const reviewFields = () => {
     setErrorMsg(null);
-    const currentScheduleIssue = getLoanScheduleError(schedule, new Date(), getServiceCalendar());
-    if (currentScheduleIssue) {
-      setErrorMsg(currentScheduleIssue);
-      return;
+    const firstId = validate().keys().next().value;
+    if (firstId) {
+      setValidation({ firstId });
+      setStep(1);
+      return false;
     }
-    if (daftarPinjam.length === 0) {
-      setErrorMsg("Daftar pinjam kosong. Kembali ke katalog untuk memilih barang.");
-      return;
-    }
-
-    const availabilityError = getAvailabilityError();
-    if (availabilityError) {
-      setErrorMsg(availabilityError);
-      return;
-    }
-
-    const durationDays = inclusiveDurationDays;
-    if (durationDays > 7 && !hasPembinaApproval) {
-      setErrorMsg('Untuk peminjaman lebih dari 7 hari, konfirmasikan persetujuan wali kelas atau pembina.');
-      return;
-    }
-
-    const validationError = validateRequiredFields();
-    if (validationError) {
-      setErrorMsg(validationError);
-      return;
-    }
-
-    setStep(2);
+    setValidation(null);
+    return true;
   };
 
   const handleSubmit = async () => {
-    if (step !== 2 || submitting.current || (!pendingRequest.current && daftarPinjam.length === 0)) return;
-    if (!pendingRequest.current) {
-      const validationError = validateRequiredFields();
-      if (validationError) { setErrorMsg(validationError); return; }
-    }
-    // Periksa lagi saat submit untuk menutup perubahan stok setelah halaman review dibuka.
-    const availabilityError = pendingRequest.current ? null : getAvailabilityError();
-    if (availabilityError) {
-      setErrorMsg(availabilityError);
-      return;
-    }
+    if (step !== 2 || submitting.current) return;
+    if (!pendingRequest.current && !reviewFields()) return;
 
     setIsSubmitting(true);
     const newPeminjaman: Peminjaman = {
@@ -344,7 +345,11 @@ export default function FormPeminjaman({
       {pendingRequest.current && <p className="text-sm text-amber-800">Pengiriman sebelumnya belum terkonfirmasi. Ajukan kembali untuk memeriksa pengajuan yang sama.</p>}
       <form
         noValidate
-        onSubmit={(e) => { e.preventDefault(); handleSubmit(); }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (step === 2) void handleSubmit();
+          else if (reviewFields()) setStep(2);
+        }}
         className="space-y-5"
       >
         {errorMsg && (
@@ -370,6 +375,7 @@ export default function FormPeminjaman({
                     <label htmlFor="kategori_kegiatan" className={labelClass}>Organisasi atau sifat kegiatan</label>
                     <select
                       id="kategori_kegiatan"
+                      {...fieldAttrs('kategori_kegiatan')}
                       value={organisasiId}
                       onChange={(e) => { setOrganisasiId(e.target.value); setEkstraNama(''); setKelasId(''); setPersonId(''); setSuratKetua(''); }}
                       className={selectClass}
@@ -377,11 +383,13 @@ export default function FormPeminjaman({
                       <option value="">Pilih organisasi</option>
                       {organisasi.map(o => <option key={o.id} value={o.id}>{o.nama} ({o.kode})</option>)}
                     </select>
+                    {fieldError('kategori_kegiatan')}
                   </div>
                   <div>
                     <label htmlFor="keperluan_field" className={labelClass}>Keperluan</label>
                     <input
                       id="keperluan_field"
+                      {...fieldAttrs('keperluan_field')}
                       type="text"
                       placeholder="Contoh: Dokumentasi Upacara Bendera SMAN 1"
                       value={keperluan}
@@ -389,20 +397,30 @@ export default function FormPeminjaman({
                       className={inputClass}
                       required
                     />
+                    {fieldError('keperluan_field')}
                   </div>
                 </div>
 
                 {kategoriKegiatan === 'ekskul' && (
                   <div>
                     <label htmlFor="ekstra_nama" className={labelClass}>Nama Ekstrakurikuler</label>
-                    <select id="ekstra_nama" value={ekstraNama} onChange={(e) => setEkstraNama(e.target.value)} className={selectClass} required>
+                    <select id="ekstra_nama" {...fieldAttrs('ekstra_nama')} value={ekstraNama} onChange={(e) => setEkstraNama(e.target.value)} className={selectClass} required>
                       <option value="">Pilih ekstrakurikuler</option>
                       {ekstrakurikuler.map((nama) => <option key={nama} value={nama}>{nama}</option>)}
                     </select>
+                    {fieldError('ekstra_nama')}
                   </div>
                 )}
 
-                {kategoriKegiatan === 'kelas' && <div><label htmlFor="kelas_peminjaman" className={labelClass}>Nama Kelas</label><select id="kelas_peminjaman" value={kelasId} onChange={e => setKelasId(e.target.value)} className={selectClass} required><option value="">Pilih kelas</option>{pilihanKelas.map(o => <option key={o.id} value={o.id}>{o.nama}</option>)}</select>{pilihanKelas.length === 0 && <p className="mt-1 text-xs text-amber-800">Belum ada kelas aktif. Hubungi admin TU untuk menambahkan kelas.</p>}</div>}
+                {kategoriKegiatan === 'kelas' && <div>
+                  <label htmlFor="kelas_peminjaman" className={labelClass}>Nama Kelas</label>
+                  <select id="kelas_peminjaman" {...fieldAttrs('kelas_peminjaman')} value={kelasId} onChange={e => setKelasId(e.target.value)} className={selectClass} required>
+                    <option value="">Pilih kelas</option>
+                    {pilihanKelas.map(o => <option key={o.id} value={o.id}>{o.nama}</option>)}
+                  </select>
+                  {fieldError('kelas_peminjaman')}
+                  {pilihanKelas.length === 0 && <p className="mt-1 text-xs text-amber-800">Belum ada kelas aktif. Hubungi admin TU untuk menambahkan kelas.</p>}
+                </div>}
                 {/* Data surat wajib untuk semua kategori. */}
                 {needsSuratData ? (
                 <div className="space-y-4 rounded-[10px] border border-[var(--sip-border)] bg-[var(--sip-paper)] p-3 sm:p-4">
@@ -412,6 +430,7 @@ export default function FormPeminjaman({
                     <div>
                       <label htmlFor="surat_nama_kegiatan" className={labelClass}>Nama Kegiatan (Untuk Surat)</label>
                       <input id="surat_nama_kegiatan"
+                        {...fieldAttrs('surat_nama_kegiatan')}
                         type="text"
                         placeholder="Contoh: Hari Kartini"
                         value={suratNamaKegiatan}
@@ -419,10 +438,12 @@ export default function FormPeminjaman({
                         className={inputClass}
                         required
                       />
+                      {fieldError('surat_nama_kegiatan')}
                     </div>
                     <div>
                       <label htmlFor="surat_tempat" className={labelClass}>Tempat Kegiatan</label>
                       <input id="surat_tempat"
+                        {...fieldAttrs('surat_tempat')}
                         type="text"
                         placeholder="Contoh: SMAN 1 Sentolo"
                         value={suratTempat}
@@ -430,26 +451,36 @@ export default function FormPeminjaman({
                         className={inputClass}
                         required
                       />
+                      {fieldError('surat_tempat')}
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 gap-4">
                     <div>
                       <label htmlFor="surat_tanggal" className={labelClass}>Tanggal pelaksanaan kegiatan</label>
-                      <LoanDateInput id="surat_tanggal" min={tglMulai} max={tglKembali} value={suratTanggal} onChange={setSuratTanggal} className={inputClass} />
+                      <LoanDateInput id="surat_tanggal" min={tglMulai} max={tglKembali} value={suratTanggal} onChange={setSuratTanggal} className={inputClass} error={issues?.get('surat_tanggal')} />
                       <p className="mt-1 text-xs text-gray-600">Tanggal kegiatan boleh sesudah tanggal pengambilan.</p>
                     </div>
                   </div>
 
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <SchoolTimePicker id="surat_waktu_mulai" label="Jam mulai kegiatan (WIB)" value={suratWaktuMulai} onChange={setSuratWaktuMulai} allowed={eventStartTimes} />
-                    <SchoolTimePicker id="surat_waktu_selesai" label="Jam selesai kegiatan (WIB)" value={suratWaktuSelesai} onChange={setSuratWaktuSelesai} allowed={eventEndTimes} />
+                    <SchoolTimePicker id="surat_waktu_mulai" label="Jam mulai kegiatan (WIB)" value={suratWaktuMulai} onChange={setSuratWaktuMulai} allowed={eventStartTimes} error={issues?.get('surat_waktu_mulai')} />
+                    <SchoolTimePicker id="surat_waktu_selesai" label="Jam selesai kegiatan (WIB)" value={suratWaktuSelesai} onChange={setSuratWaktuSelesai} allowed={eventEndTimes} error={issues?.get('surat_waktu_selesai')} />
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-gray-200">
                     <div>
                       <label htmlFor="surat_ketua" className={labelClass}>{personLabel}</label>
-                      {kategoriKegiatan === 'osis' ? <input id="surat_ketua" type="text" placeholder={personLabel} value={suratKetua} onChange={(e) => setSuratKetua(e.target.value)} className={inputClass} maxLength={100} required /> : <><select id="surat_ketua" value={personId} className={selectClass} required onChange={e => setPersonId(e.target.value)}><option value="">{kategoriKegiatan === 'kelas' ? 'Pilih guru' : 'Pilih pelatih'}</option>{people.map(p => <option key={p.id} value={p.id}>{p.nama}</option>)}</select>{people.length === 0 && <p className="mt-1 text-xs text-amber-800">Daftar belum tersedia. Hubungi admin TU untuk menambahkan data.</p>}</>}
+                      {kategoriKegiatan === 'osis' ? (
+                        <input id="surat_ketua" {...fieldAttrs('surat_ketua')} type="text" placeholder={personLabel} value={suratKetua} onChange={(e) => setSuratKetua(e.target.value)} className={inputClass} maxLength={100} required />
+                      ) : (
+                        <select id="surat_ketua" {...fieldAttrs('surat_ketua')} value={personId} className={selectClass} required onChange={e => setPersonId(e.target.value)}>
+                          <option value="">{kategoriKegiatan === 'kelas' ? 'Pilih guru' : 'Pilih pelatih'}</option>
+                          {people.map(p => <option key={p.id} value={p.id}>{p.nama}</option>)}
+                        </select>
+                      )}
+                      {fieldError('surat_ketua')}
+                      {kategoriKegiatan !== 'osis' && people.length === 0 && <p className="mt-1 text-xs text-amber-800">Daftar belum tersedia. Hubungi admin TU untuk menambahkan data.</p>}
                     </div>
                   </div>
                 </div>
@@ -479,23 +510,24 @@ export default function FormPeminjaman({
                     <CalendarDays className="h-5 w-5 shrink-0" aria-hidden="true" />
                     Jadwal pengambilan dan pengembalian
                   </h2>
-                  <LoanScheduleFields schedule={schedule} onChange={next => { setErrorMsg(null); onScheduleChange(next); }} compact />
-                  <p role="status" className={scheduleIssue ? "text-sm text-amber-900" : "sip-muted text-sm"}>{scheduleIssue || 'Stok dihitung dari waktu pengambilan sampai pengembalian. TU harus menerima surat sebelum waktu pengambilan.'}</p>
+                  <LoanScheduleFields schedule={schedule} onChange={onScheduleChange} compact issue={issues && pickupScheduleIssue} />
+                  <p role="status" className={scheduleIssue && !issues ? "text-sm text-amber-900" : "sip-muted text-sm"}>{(!issues && scheduleIssue) || 'Stok dihitung dari waktu pengambilan sampai pengembalian. TU harus menerima surat sebelum waktu pengambilan.'}</p>
                 </section>
                 {tglMulai && tglKembali && inclusiveDurationDays > 7 && (
-                  <label className="flex min-h-11 cursor-pointer items-start gap-2 rounded-[7px] border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-                    <input
-                      type="checkbox"
-                      checked={hasPembinaApproval}
-                      onChange={(e) => setHasPembinaApproval(e.target.checked)}
-                      className="mt-0.5 size-4 shrink-0 accent-[var(--sip-blue)]"
-                    />
-                    <span>Saya telah memperoleh persetujuan wali kelas atau pembina untuk peminjaman lebih dari 7 hari.</span>
-                  </label>
+                  <div className="rounded-[7px] border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                    <label className="flex min-h-11 cursor-pointer items-start gap-2">
+                      <input id="persetujuan_pembina" {...fieldAttrs('persetujuan_pembina')} type="checkbox"
+                        checked={hasPembinaApproval} onChange={(e) => setHasPembinaApproval(e.target.checked)}
+                        className="mt-0.5 size-4 shrink-0 accent-[var(--sip-blue)]" />
+                      <span>Saya telah memperoleh persetujuan wali kelas atau pembina untuk peminjaman lebih dari 7 hari.</span>
+                    </label>
+                    {fieldError('persetujuan_pembina')}
+                  </div>
                 )}
                 <section aria-labelledby="form-items" className="sip-panel space-y-2 p-4 sm:p-5">
-                  <h2 id="form-items" className="text-lg font-semibold text-[var(--sip-navy)]">Barang yang akan dipinjam</h2>
-                  {daftarPinjam.length === 0 && <p className="sip-muted text-sm">Daftar kosong. Tambahkan barang dari katalog.</p>}
+                  <h2 id="form-items" tabIndex={-1} aria-describedby={fieldAttrs('form-items')['aria-describedby']} className="text-lg font-semibold text-[var(--sip-navy)]">Barang yang akan dipinjam</h2>
+                  {fieldError('form-items')}
+                  {daftarPinjam.length === 0 && !issues?.has('form-items') && <p className="sip-muted text-sm">Daftar kosong. Tambahkan barang dari katalog.</p>}
                   <div className="divide-y divide-[var(--sip-border)]">
                     {daftarPinjam.map((item) => {
                       const matchedProp = allBarang.find((b) => b.id === item.barang_id);
@@ -506,16 +538,17 @@ export default function FormPeminjaman({
                           <div className="min-w-0 flex-1">
                             <p className="break-words text-sm font-semibold text-[var(--sip-navy)]">{matchedProp ? matchedProp.nama : "Barang tidak dikenal"}</p>
                             <p className="sip-muted text-xs">{matchedProp?.kode}</p>
-                            {available !== null && (
+                            {available !== null && !issues?.has(`jumlah-${item.barang_id}`) && (
                               <p className={`text-sm ${item.jumlah > available ? 'text-red-700' : 'text-slate-700'}`}>
                                 {available} unit tersedia pada jadwal ini{item.jumlah > available && ' · Sesuaikan jumlah atau jadwal'}
                               </p>
                             )}
+                            {fieldError(`jumlah-${item.barang_id}`)}
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
                             <label className="text-xs text-gray-600" htmlFor={`jumlah-${item.barang_id}`}>Jumlah</label>
                             <button type="button" aria-label={`Kurangi jumlah ${matchedProp?.nama || 'barang'}`} disabled={item.jumlah <= 1} onClick={() => update(item.jumlah - 1)} className="min-h-11 min-w-11 rounded-[7px] border border-[var(--sip-border)] text-lg text-[var(--sip-navy)] hover:bg-[var(--sip-tint)] disabled:opacity-40">−</button>
-                            <input id={`jumlah-${item.barang_id}`} type="text" inputMode="numeric" pattern="[0-9]*" value={item.jumlah} onChange={(e) => { const qty = Number(e.target.value); if (Number.isSafeInteger(qty) && qty > 0 && qty <= (available ?? 0)) update(qty); }} className="h-11 w-14 rounded-[7px] border border-[var(--sip-border)] px-2 text-center text-sm" />
+                            <input id={`jumlah-${item.barang_id}`} {...fieldAttrs(`jumlah-${item.barang_id}`)} type="text" inputMode="numeric" pattern="[0-9]*" value={item.jumlah} onChange={(e) => { const qty = Number(e.target.value); if (Number.isSafeInteger(qty) && qty > 0 && qty <= (available ?? 0)) update(qty); }} className="h-11 w-14 rounded-[7px] border border-[var(--sip-border)] px-2 text-center text-sm" />
                             <button type="button" aria-label={`Tambah jumlah ${matchedProp?.nama || 'barang'}`} disabled={item.jumlah >= (available ?? 0)} onClick={() => update(item.jumlah + 1)} className="min-h-11 min-w-11 rounded-[7px] border border-[var(--sip-border)] text-lg text-[var(--sip-navy)] hover:bg-[var(--sip-tint)] disabled:opacity-40">+</button>
                             <button type="button" onClick={() => { setErrorMsg(null); onRemoveItem(item.barang_id); }} className="min-h-11 rounded-[7px] border border-red-200 px-3 text-xs text-red-700 hover:bg-red-50" aria-label={`Hapus ${matchedProp?.nama || 'barang'} dari daftar`}>Hapus</button>
                           </div>
@@ -529,7 +562,7 @@ export default function FormPeminjaman({
 
             <div className="flex flex-wrap justify-between gap-3">
               <button type="button" onClick={onCancel} className="sip-button-secondary">Batalkan</button>
-              <button type="button" onClick={handleNextStep} className="sip-button">
+              <button type="submit" className="sip-button">
                 Tinjau pengajuan
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
