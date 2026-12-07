@@ -545,7 +545,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
           </div>
         ) : (
           <div role="table" aria-labelledby="admin-queue-title">
-            <div role="row" className="sr-only rounded-md bg-[#F0F3F8] px-3 py-2.5 text-xs font-semibold text-[#526179] md:not-sr-only md:grid md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.25fr)] md:gap-3">
+            <div role="row" className="hidden rounded-md bg-[#F0F3F8] px-3 py-2.5 text-xs font-semibold text-[#526179] md:grid md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.25fr)] md:gap-3">
               <div role="columnheader">Kegiatan dan peminjam</div>
               <div role="columnheader">Jadwal layanan</div>
               <div role="columnheader">Status</div>
@@ -591,8 +591,8 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
               }
 
               return (
-                <div key={loan.id} role="row" className={`grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-2 gap-y-1 border-b border-[#D9DFE7] px-1 py-3 last:border-b-0 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.25fr)] md:gap-3 md:px-3 ${selectedLoan?.id === loan.id ? 'bg-[#F0F5FF]' : ''}`}>
-                  <div role="cell" className="col-span-2 min-w-0 md:col-span-1">
+                <div key={loan.id} role="row" className={`grid min-w-0 items-center gap-1 border-b border-[#D9DFE7] px-1 py-3 last:border-b-0 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.25fr)] md:gap-3 md:px-3 ${selectedLoan?.id === loan.id ? 'bg-[#F0F5FF]' : ''}`}>
+                  <div role="cell" className="min-w-0">
                     <button type="button" onClick={() => openTransaction(loan)} className="block min-h-11 w-full min-w-0 cursor-pointer text-left hover:text-[#214CB0] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2">
                       <span className="block break-words font-semibold leading-snug">{loan.surat_nama_kegiatan || loan.keperluan}</span>
                       <span className="sip-muted mt-0.5 block break-words text-[13px]">{loan.peminjam_nama} · {loan.kode}</span>
@@ -601,13 +601,13 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                       <span className="mt-1 inline-block rounded-full bg-[#E8EFFD] px-2 py-0.5 text-xs font-medium text-[#193568]">Prioritas guru</span>
                     )}
                   </div>
-                  <div role="cell" className="col-span-2 min-w-0 text-sm md:col-span-1">
+                  <div role="cell" className="min-w-0 text-sm">
                     <span className="block">{fmtTgl(scheduleDate)}{scheduleTime && <span className="whitespace-nowrap"> · {scheduleTime} WIB</span>}</span>
                   </div>
-                  <div role="cell">
+                  <div role="cell" className="min-w-0">
                     <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium leading-tight ${getStatusBadgeClass(loan)}`}>{getStatusLabel(loan)}</span>
                   </div>
-                  <div role="cell" className="min-w-0 text-right md:text-left">
+                  <div role="cell" className="flex min-w-0 flex-col items-start gap-x-3 xl:flex-row xl:flex-wrap">
                     <button type="button" onClick={openAction} className="sip-button-link !px-0 text-left leading-tight">
                       {action}<ChevronRight aria-hidden="true" className="size-4 shrink-0" />
                     </button>
@@ -615,9 +615,9 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                       <button type="button" onClick={() => {
                         setSelectedLoan(loan);
                         setConfirmation({ type: 'approve', loanId: loan.id });
-                      }} className="sip-button-link block !px-0 md:ml-2">Setujui</button>
+                      }} className="sip-button-link !px-0 text-left">Setujui</button>
                     )}
-                    {reviewExtension && <button type="button" onClick={() => openTransaction(loan)} className="sip-button-link block !px-0">Periksa perpanjangan</button>}
+                    {reviewExtension && <button type="button" onClick={() => openTransaction(loan)} className="sip-button-link !px-0 text-left">Periksa perpanjangan</button>}
                   </div>
                 </div>
               );

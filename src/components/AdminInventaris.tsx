@@ -314,9 +314,9 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
 
       <section className="sip-panel min-w-0 p-3.5 sm:p-5" aria-labelledby="inventory-list-title">
         <h2 id="inventory-list-title" className="mb-3 px-1 text-xl font-semibold sm:text-2xl">Inventaris sekolah</h2>
-        <div className="overflow-x-auto" role="region" aria-label="Tabel inventaris sekolah" tabIndex={0}>
-          <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-            <thead className="bg-[#F0F3F8] text-xs text-[#526179]">
+        <div className="min-w-0" role="region" aria-label="Tabel inventaris sekolah">
+          <table role="table" className="block w-full border-collapse text-left text-sm md:table">
+            <thead className="hidden bg-[#F0F3F8] text-xs text-[#526179] md:table-header-group">
               <tr>
                 <th scope="col" className="w-12 rounded-l-md px-3 py-2.5 text-center">No.</th>
                 <th scope="col" className="px-3 py-2.5">Nama barang</th>
@@ -326,18 +326,18 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                 <th scope="col" className="rounded-r-md px-3 py-2.5">Tindakan</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#D9DFE7]">
+            <tbody role="rowgroup" className="block divide-y divide-[#D9DFE7] md:table-row-group">
               {filteredList.length === 0 ? (
-                <tr>
+                <tr role="row">
                   <td colSpan={6} className="p-8 text-center">
                     <p className="font-semibold">Data inventaris tidak ditemukan</p>
                     <p className="sip-muted mt-1">Ubah kata pencarian atau pilih kategori lain.</p>
                   </td>
                 </tr>
               ) : filteredList.map((item, index) => (
-                <tr key={item.id}>
-                  <td className="sip-muted px-3 py-3 text-center tabular-nums">{index + 1}</td>
-                  <th scope="row" className="px-3 py-3 text-left font-normal">
+                <tr key={item.id} role="row" className="grid grid-cols-[1.75rem_minmax(0,1fr)] items-start gap-x-2 gap-y-2 py-3 md:table-row">
+                  <td role="cell" className="sip-muted pt-2.5 text-center tabular-nums md:px-3 md:py-3">{index + 1}</td>
+                  <th scope="row" role="rowheader" className="min-w-0 text-left font-normal md:px-3 md:py-3">
                     <div className="flex items-center gap-3">
                       <img loading="lazy" src={item.foto} alt="" className="size-10 shrink-0 rounded-md border border-[#D9DFE7] bg-[#F0F3F8] object-cover"
                         onError={event => { event.currentTarget.src = 'https://placehold.co/150x150/f9fafb/6b7280?text=Tidak+Ada+Gambar'; }} />
@@ -347,20 +347,21 @@ export default function AdminInventaris({ currentUser, onRefresh }: AdminInventa
                       </div>
                     </div>
                   </th>
-                  <td className="px-3 py-2">
-                    <span className="block font-medium">{item.kode}</span>
+                  <td role="cell" className="col-start-2 flex min-w-0 flex-wrap items-center gap-x-3 md:table-cell md:px-3 md:py-2">
+                    <span className="block break-all font-medium"><span className="sip-muted mr-1 font-normal md:hidden">Kode:</span>{item.kode}</span>
                     <button type="button" aria-label={`Lihat kode unit ${item.nama}`} className="sip-button-link !px-0"
                       onClick={() => { setUnitResult(null); setUnitItem(item); }}>Lihat kode unit</button>
                   </td>
-                  <td className="px-3 py-3 font-semibold tabular-nums">
+                  <td role="cell" className="col-start-2 font-semibold tabular-nums md:px-3 md:py-3">
+                    <span className="sip-muted mr-1 font-normal md:hidden">Stok tersedia / total:</span>
                     <span className={item.stok_tersedia === 0 ? 'text-red-700' : ''}>{item.stok_tersedia} / {item.stok_total}</span>
                   </td>
-                  <td className="px-3 py-3">
+                  <td role="cell" className="col-start-2 min-w-0 md:px-3 md:py-3">
                     {item.status === 'aktif' && <span className="rounded-full bg-green-50 px-2.5 py-1 text-xs font-medium text-green-800">Aktif</span>}
                     {item.status === 'perawatan' && <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900">Perawatan</span>}
                     {item.status === 'nonaktif' && <span className="rounded-full bg-[#F0F3F8] px-2.5 py-1 text-xs font-medium text-[#526179]">Nonaktif</span>}
                   </td>
-                  <td className="px-3 py-2">
+                  <td role="cell" className="col-start-2 md:px-3 md:py-2">
                     <div className="flex flex-wrap items-center gap-1">
                       <button type="button" aria-label={`Edit ${item.nama}`} onClick={() => openEditModal(item)} className="sip-button-link !px-2">
                         <Edit aria-hidden="true" className="size-4" /> Edit
