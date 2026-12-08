@@ -4,7 +4,7 @@ import express from 'express';
 import cors from 'cors';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { fail, pending, reserving, today, peakReserved, validateRequest, physicalAvailable, validDate } from './loan-rules.js';
-import { canUploadPickupProof, loanDays, loanDeadlines, reservationPeak, schoolClock, serviceIssue } from '../shared/loan-time.js';
+import { canUploadPickupProof, hasVerifiedPickupProof, loanDays, loanDeadlines, reservationPeak, schoolClock, serviceIssue } from '../shared/loan-time.js';
 import { inventoryUnitCodes, syncInventoryUnits } from './loan-extras.js';
 import { pickupProofSignature, pickupProofType } from './pickup-proof.js';
 
@@ -298,15 +298,16 @@ export function createApp(pool, { now = () => new Date() } = {}) {
   }));
   const pickupProofPath = '/api/peminjaman/:id/bukti-pengambilan';
   const invalidProofMessage = 'Lampiran harus berupa PDF yang dapat dibuka (maksimal 20 halaman), atau JPG/PNG yang dapat dibaca (maksimal 36 megapiksel).';
+  const proofLoanFields = 'p.status, p.tgl_ambil_aktual, p.tgl_mulai, p.jam_ambil, p.tgl_kembali_rencana, p.jam_kembali, p.surat_waktu_mulai, p.surat_waktu_selesai';
   async function checkProofUpload(db, req) {
-    const [[loan]] = await db.query('SELECT peminjam_id, status, tgl_ambil_aktual FROM peminjaman WHERE id = ?', [req.params.id]);
+    const [[loan]] = await db.query(`SELECT p.peminjam_id, ${proofLoanFields} FROM peminjaman p WHERE p.id = ?`, [req.params.id]);
     if (!loan) fail('Pengajuan tidak ditemukan.', 404);
     if (!['guru', 'siswa'].includes(req.user.role) || req.user.id !== loan.peminjam_id) fail('Hanya peminjam yang dapat mengunggah lampiran.', 403);
-    if (!canUploadPickupProof(loan)) fail('Bukti dapat diunggah setelah TU mengonfirmasi pengambilan barang.', 409);
+    if (!canUploadPickupProof(loan, schoolClock(now()))) fail('Surat dapat diunggah setelah pengajuan disetujui dan sebelum batas pengambilan. Hubungi TU jika jadwal sudah lewat.', 409);
   }
   function checkProofReview(proof, version) {
     if (!proof) fail('Belum ada surat bukti pengambilan.', 404);
-    if (!canUploadPickupProof(proof)) fail('Konfirmasi pengambilan sebelum memeriksa bukti.', 409);
+    if (!canUploadPickupProof(proof, schoolClock(now()))) fail('Surat belum dapat diperiksa pada tahap peminjaman ini.', 409);
     const review = proofReview(proof.verifikasi);
     if (review.versi !== version || review.status !== 'menunggu_verifikasi') {
       fail('Bukti pengambilan berubah. Muat ulang dan periksa versi terbaru.', 409);
@@ -350,7 +351,7 @@ export function createApp(pool, { now = () => new Date() } = {}) {
     const catatan = text(req.body.catatan, 1000, aksi === 'tolak');
     let inspectedHash;
     if (aksi === 'terima') {
-      const [[proof]] = await pool.query(`SELECT s.verifikasi, s.jenis, s.isi, p.status, p.tgl_ambil_aktual
+      const [[proof]] = await pool.query(`SELECT s.verifikasi, s.jenis, s.isi, ${proofLoanFields}
         FROM surat_bukti_pengambilan s JOIN peminjaman p ON p.id = s.peminjaman_id
         WHERE s.peminjaman_id = ?`, [req.params.id]);
       checkProofReview(proof, versi);
@@ -358,7 +359,7 @@ export function createApp(pool, { now = () => new Date() } = {}) {
       inspectedHash = createHash('sha256').update(proof.isi).digest('hex');
     }
     const review = await transaction(async conn => {
-      const [[proof]] = await conn.query(`SELECT s.verifikasi, SHA2(s.isi, 256) AS hash, p.status, p.tgl_ambil_aktual
+      const [[proof]] = await conn.query(`SELECT s.verifikasi, SHA2(s.isi, 256) AS hash, ${proofLoanFields}
         FROM surat_bukti_pengambilan s JOIN peminjaman p ON p.id = s.peminjaman_id
         WHERE s.peminjaman_id = ? FOR UPDATE`, [req.params.id]);
       const current = checkProofReview(proof, versi);
@@ -451,6 +452,15 @@ export function createApp(pool, { now = () => new Date() } = {}) {
         }],
       };
       delete workflow.penyesuaian_stok;
+      if (current.bukti_pengambilan) {
+        const proof = current.verifikasi_bukti;
+        const catatan = 'Pengajuan direvisi. Unggah surat bertanda tangan untuk pengajuan terbaru.';
+        const next = {
+          status: 'perlu_perbaikan', versi: proof.versi + 1, catatan,
+          riwayat: [...proof.riwayat, { aksi: 'revisi', waktu: instant.toISOString(), petugas: req.user.nama, catatan }],
+        };
+        await conn.query('UPDATE surat_bukti_pengambilan SET verifikasi = ? WHERE peminjaman_id = ?', [JSON.stringify(next), current.id]);
+      }
       await conn.query('UPDATE peminjaman SET ?, version=version+1 WHERE id=?', [{
         status: 'menunggu_surat', tgl_mulai: revised.tgl_mulai, tgl_kembali_rencana: revised.tgl_kembali_rencana,
         jam_ambil: revised.jam_ambil ?? null, jam_kembali: revised.jam_kembali ?? null,
@@ -641,6 +651,7 @@ export function createApp(pool, { now = () => new Date() } = {}) {
           fail('Stok belum cukup untuk pengambilan lebih awal. Periksa kembali pada jadwal pengambilan.', 409);
         }
         if (shortage) fail(`Perlu penyesuaian stok. ${shortage.barang_nama} tersedia ${shortage.tersedia} dari ${shortage.jumlah} unit yang dibutuhkan saat ini.`, 409);
+        if (!hasVerifiedPickupProof(loan)) fail('TU harus verifikasi surat bertanda tangan sebelum barang diserahkan.', 409);
         workflow.jam_ambil_aktual = clock.time;
       }
       if (['deliver', 'cancel'].includes(b.action)) delete workflow.penyesuaian_stok;

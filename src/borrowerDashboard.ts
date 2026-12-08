@@ -1,5 +1,5 @@
 import type { Peminjaman } from './types';
-import { canUploadPickupProof, loanDeadlines, schoolClock, serviceIssue } from '../shared/loan-time.js';
+import { canUploadPickupProof, hasVerifiedPickupProof, loanDeadlines, schoolClock, serviceIssue } from '../shared/loan-time.js';
 
 type Clock = ReturnType<typeof schoolClock>;
 type Calendar = NonNullable<Parameters<typeof loanDeadlines>[2]>;
@@ -16,6 +16,9 @@ export function getDashboardTask(loans: Peminjaman[], clock: Clock, calendar: Ca
       const issue = serviceIssue(calendar, loan.tgl_mulai, plannedTime, 'pickup');
       if (issue || loan.pengambilan_perlu_diperiksa || deadline.pickupClosed || loan.penyesuaian_stok?.status === 'perlu_penyesuaian') {
         tasks.push({ loan, kind: 'review', priority: 3, due: deadline.pickupEnd });
+      } else if (!hasVerifiedPickupProof(loan)) {
+        const pending = Boolean(loan.bukti_pengambilan) && loan.verifikasi_bukti?.status !== 'perlu_perbaikan';
+        tasks.push({ loan, kind: pending ? 'review' : 'proof', priority: pending ? 3 : 1, due: deadline.pickupEnd });
       } else if (deadline.pickupOpen) {
         tasks.push({ loan, kind: 'pickup', priority: 1, due: deadline.pickupEnd });
       } else {
@@ -23,7 +26,7 @@ export function getDashboardTask(loans: Peminjaman[], clock: Clock, calendar: Ca
       }
     } else if (loan.status === 'menunggu_surat' && !deadline.letterClosed) {
       tasks.push({ loan, kind: 'letter', priority: 2, due: deadline.letter });
-    } else if (canUploadPickupProof(loan) && (!loan.bukti_pengambilan || loan.verifikasi_bukti?.status === 'perlu_perbaikan')) {
+    } else if (canUploadPickupProof(loan, clock) && (!loan.bukti_pengambilan || loan.verifikasi_bukti?.status === 'perlu_perbaikan')) {
       tasks.push({ loan, kind: 'proof', priority: 4, due: deadline.pickupEnd });
     }
   }

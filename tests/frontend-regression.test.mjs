@@ -66,10 +66,14 @@ test('dashboard prioritizes an overdue return and never offers pickup on a close
   const open = { version: 1, weekly, overrides: {} };
   const closed = { version: 2, weekly, overrides: { '2026-12-08': null } };
   const base = { tgl_mulai: '2026-12-08', jam_ambil: '09:00', tgl_kembali_rencana: '2026-12-09', jam_kembali: '13:00' };
-  const pickup = { ...base, id: 'pickup', status: 'disetujui' };
+  const approved = { ...base, id: 'pickup', status: 'disetujui' };
+  const uploaded = { ...approved, bukti_pengambilan: 'application/pdf', verifikasi_bukti: { status: 'menunggu_verifikasi' } };
+  const pickup = { ...uploaded, verifikasi_bukti: { status: 'terverifikasi' } };
   const overdue = { ...base, id: 'overdue', status: 'terlambat', tgl_kembali_rencana: '2026-12-07' };
   assert.deepEqual(getDashboardTask([pickup, overdue], clock, open), { loan: overdue, kind: 'return' });
   assert.deepEqual(getDashboardTask([pickup], clock, open), { loan: pickup, kind: 'pickup' });
+  assert.deepEqual(getDashboardTask([approved], clock, open), { loan: approved, kind: 'proof' });
+  assert.deepEqual(getDashboardTask([uploaded], clock, open), { loan: uploaded, kind: 'review' });
   assert.deepEqual(getDashboardTask([pickup], clock, closed), { loan: pickup, kind: 'review' });
   const legacy = { ...pickup, jam_ambil: null, surat_waktu_mulai: '09:00' };
   const laterOpening = { ...open, overrides: { '2026-12-08': { open: '07:00', close: '15:30' } } };

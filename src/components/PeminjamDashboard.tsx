@@ -46,7 +46,7 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
   const inventory = getBarang();
   const task = getDashboardTask(loans, clock, calendar);
   const todayHours = serviceHours(calendar, clock.date);
-  const incompleteProofs = loans.filter((loan) => canUploadPickupProof(loan) && loan.verifikasi_bukti?.status !== 'terverifikasi');
+  const incompleteProofs = loans.filter((loan) => canUploadPickupProof(loan, clock) && loan.verifikasi_bukti?.status !== 'terverifikasi');
   const reminders = loans.filter((loan) => loan.status === 'terlambat' || (loan.status === 'dipinjam' && loan.tgl_kembali_rencana <= clock.date));
   const openCatalog = () => onNavigate('katalog');
 
@@ -168,7 +168,7 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
       {incompleteProofs.length > 0 && (
         <section aria-labelledby="pickup-proof-reminder" className="rounded-[10px] border border-amber-200 bg-[#f8eddb] p-4 text-[#76461b] sm:p-5">
           <h2 id="pickup-proof-reminder" className="font-semibold">Bukti pengambilan belum lengkap</h2>
-          <p className="mt-1 text-sm">Unggah surat yang ditandatangani saat serah terima untuk diperiksa TU.</p>
+          <p className="mt-1 text-sm">Unggah surat bertanda tangan dan tunggu verifikasi TU sebelum mengambil barang. Untuk pinjaman lama, lengkapi surat agar bisa diarsipkan.</p>
           <ul className="mt-2 divide-y divide-amber-200">
             {incompleteProofs.map((loan) => {
               const action = loan.verifikasi_bukti?.status === 'perlu_perbaikan' ? 'Perbaiki bukti'

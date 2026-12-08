@@ -27,9 +27,10 @@ const proofStatuses = {
 };
 
 function proofStatus(loan: Peminjaman): keyof typeof proofStatuses {
-  const pickedUp = canUploadPickupProof(loan);
-  if (loan.bukti_pengambilan) return pickedUp ? loan.verifikasi_bukti?.status ?? 'menunggu_verifikasi' : 'menunggu_konfirmasi';
-  return pickedUp ? 'belum_diunggah' : '';
+  const proofEligible = canUploadPickupProof(loan);
+  if (!loan.bukti_pengambilan) return proofEligible ? 'belum_diunggah' : '';
+  const status = loan.verifikasi_bukti?.status ?? 'menunggu_verifikasi';
+  return proofEligible || status !== 'menunggu_verifikasi' ? status : 'menunggu_konfirmasi';
 }
 
 export default function AdminRiwayatPeminjaman() {
@@ -304,7 +305,7 @@ export default function AdminRiwayatPeminjaman() {
           onClick={closeHistoryDialog}
         >
           <div
-            ref={historyDialogRef} role="dialog" aria-modal="true" aria-labelledby="history-dialog-title" tabIndex={-1} className="sip-panel flex max-h-[88dvh] w-full max-w-3xl flex-col overflow-hidden shadow-lg"
+            ref={historyDialogRef} role="dialog" aria-modal="true" aria-labelledby="history-dialog-title" tabIndex={-1} className="sip-panel sip-proof-host flex max-h-[88dvh] w-full max-w-3xl flex-col overflow-hidden shadow-lg"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}

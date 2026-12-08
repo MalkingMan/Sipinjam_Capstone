@@ -1,4 +1,4 @@
-import { loanDeadlines, schoolClock, serviceHours, serviceIssue } from '../../shared/loan-time.js';
+import { hasVerifiedPickupProof, loanDeadlines, schoolClock, serviceHours, serviceIssue } from '../../shared/loan-time.js';
 import { getServiceCalendar } from '../data/db';
 import type { Peminjaman } from '../types';
 import { fmtTgl } from '../utils';
@@ -7,6 +7,10 @@ export function pickupLabel(loan: Peminjaman, clock = schoolClock()) {
   const deadlines = loanDeadlines(loan, clock, getServiceCalendar());
   if (loan.pengambilan_perlu_diperiksa || deadlines.pickupClosed) return 'Pengambilan perlu diperiksa TU';
   if (loan.penyesuaian_stok?.status === 'perlu_penyesuaian') return 'Perlu penyesuaian stok';
+  if (!hasVerifiedPickupProof(loan)) {
+    if (loan.verifikasi_bukti?.status === 'perlu_perbaikan') return 'Surat perlu perbaikan';
+    return loan.bukti_pengambilan ? 'Menunggu verifikasi surat TU' : 'Menunggu surat bertanda tangan';
+  }
   if (deadlines.pickupOpen) return 'Siap Diambil';
   return clock.date < loan.tgl_mulai ? 'Disetujui — menunggu jadwal' : 'Disetujui — di luar jam layanan';
 }
@@ -60,6 +64,12 @@ export default function LoanNextStep({ loan, admin = false }: { loan: Peminjaman
   } else if (loan.status === 'disetujui') {
     if (loan.pengambilan_perlu_diperiksa || deadlines.pickupClosed) {
       message = 'Batas pengambilan sudah lewat. Hubungi TU untuk memastikan apakah barang sudah diambil.';
+    } else if (!hasVerifiedPickupProof(loan)) {
+      message = loan.verifikasi_bukti?.status === 'perlu_perbaikan'
+        ? (admin ? 'Peminjam perlu memperbaiki surat sebelum pengambilan.' : 'Baca catatan TU dan unggah ulang surat sebelum mengambil barang.')
+        : loan.bukti_pengambilan
+          ? (admin ? 'Periksa surat bertanda tangan sebelum menyerahkan barang.' : 'Surat sudah dikirim. Tunggu verifikasi TU sebelum mengambil barang.')
+          : (admin ? 'Tunggu unggahan surat bertanda tangan sebelum menyerahkan barang.' : 'Unggah surat bertanda tangan di bagian Surat bukti pengambilan. Tunggu verifikasi TU sebelum mengambil barang.');
     } else {
       const planned = loan.jam_ambil || loan.surat_waktu_mulai || deadlines.pickupStart.slice(-5);
       const hours = serviceHours(calendar, loan.tgl_mulai);

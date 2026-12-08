@@ -192,7 +192,7 @@ export interface VerifikasiBuktiPengambilan {
   status: 'menunggu_verifikasi' | 'perlu_perbaikan' | 'terverifikasi';
   versi: number;
   catatan?: string | null;
-  riwayat: Array<{ aksi: 'unggah' | 'ganti' | 'terima' | 'tolak'; waktu: string; petugas: string; catatan?: string | null }>;
+  riwayat: Array<{ aksi: 'unggah' | 'ganti' | 'terima' | 'tolak' | 'revisi'; waktu: string; petugas: string; catatan?: string | null }>;
 }
 
 export interface SuratSnapshot {

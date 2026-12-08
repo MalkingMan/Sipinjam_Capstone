@@ -50,8 +50,13 @@ export function shiftDate(date, days) {
   return new Date(Date.parse(date + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10);
 }
 
-export function canUploadPickupProof(loan) {
+export function canUploadPickupProof(loan, clock = schoolClock()) {
+  if (loan.status === 'disetujui') return !loan.pengambilan_perlu_diperiksa && !loanDeadlines(loan, clock).pickupClosed;
   return Boolean(loan.tgl_ambil_aktual) && ['dipinjam', 'terlambat', 'selesai'].includes(loan.status);
+}
+
+export function hasVerifiedPickupProof(loan) {
+  return Boolean(loan.bukti_pengambilan) && loan.verifikasi_bukti?.status === 'terverifikasi';
 }
 
 export function loanDeadlines(loan, clock = schoolClock(), calendar = DEFAULT_SERVICE_CALENDAR) {

@@ -447,7 +447,7 @@ export default function App() {
             <div className="flex justify-end border-t border-[var(--sip-border)] bg-white p-3 sm:px-5">
               <button
                 onClick={closeLoanDetail}
-                className="sip-button-secondary"
+                className="sip-button-secondary sip-proof-borrower-close"
               >
                 Tutup
               </button>

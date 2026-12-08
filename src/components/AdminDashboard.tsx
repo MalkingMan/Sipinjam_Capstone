@@ -1,7 +1,7 @@
 import PickupProof from "./PickupProof";
 import LoanNextStep, { pickupLabel } from './LoanNextStep';
 import StockAdjustmentForm from './StockAdjustmentForm';
-import { loanDays, loanDeadlines, schoolClock, serviceHours, serviceIssue } from '../../shared/loan-time.js';
+import { canUploadPickupProof, hasVerifiedPickupProof, loanDays, loanDeadlines, schoolClock, serviceHours, serviceIssue } from '../../shared/loan-time.js';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -25,7 +25,7 @@ interface AdminDashboardProps {
   onRefresh: () => void;
 }
 
-type BottomTab = 'aktif' | 'menunggu' | 'dipinjam' | 'selesai';
+type BottomTab = 'aktif' | 'menunggu' | 'surat' | 'dipinjam' | 'selesai';
 const pendingRoleLabels = { semua: 'Semua Pengajuan Menunggu', guru: 'Menunggu Guru', siswa: 'Menunggu Siswa' };
 type PendingRoleFilter = keyof typeof pendingRoleLabels;
 
@@ -35,6 +35,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
   const [activeListTab, setActiveListTab] = useState<BottomTab>('aktif');
   const [search, setSearch] = useState('');
   const transactionHeading = useRef<HTMLHeadingElement>(null);
+  const proofSection = useRef<HTMLDivElement>(null);
   const transactionTrigger = useRef<HTMLElement | null>(null);
   const [pendingRole, setPendingRole] = useState<PendingRoleFilter>('semua');
   const [note, setNote] = useState({ id: '', value: '' });
@@ -65,6 +66,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
   const clock = schoolClock();
   const calendar = getServiceCalendar();
   const selectedPickup = selectedLoan ? loanDeadlines(selectedLoan, clock, calendar) : null;
+  const selectedProofVerified = selectedLoan ? hasVerifiedPickupProof(selectedLoan) : false;
   const stockBlocked = selectedLoan?.penyesuaian_stok?.status === 'perlu_penyesuaian' && !selectedPickup?.pickupClosed;
   const selectedServiceDate = selectedLoan && clock.date < selectedLoan.tgl_mulai ? selectedLoan.tgl_mulai : clock.date;
   const selectedService = serviceHours(calendar, selectedServiceDate);
@@ -86,9 +88,13 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
     return priorityDifference || new Date(a.tgl_pengajuan).getTime() - new Date(b.tgl_pengajuan).getTime();
   });
   const inServiceLoans = allLoans.filter(loan => ['disetujui', 'dipinjam', 'terlambat'].includes(loan.status));
+  const needsProofReview = (loan: Peminjaman) => Boolean(loan.bukti_pengambilan) &&
+    (!loan.verifikasi_bukti || loan.verifikasi_bukti.status === 'menunggu_verifikasi') && canUploadPickupProof(loan, clock);
+  const proofQueue = allLoans.filter(needsProofReview);
   const filteredByStatus = {
     aktif: [...sortedPendingLoans, ...inServiceLoans],
     menunggu: sortedPendingLoans.filter(loan => pendingRole === 'semua' || loan.peminjam_role === pendingRole),
+    surat: proofQueue,
     dipinjam: inServiceLoans,
     selesai: allLoans.filter(loan => ['selesai', 'ditolak', 'dibatalkan', 'tidak_diambil', 'kedaluwarsa'].includes(loan.status)),
   }[activeListTab];
@@ -98,13 +104,18 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
     return terms.every(term => searchable.includes(term));
   });
 
-  function openTransaction(loan: Peminjaman) {
+  function openTransaction(loan: Peminjaman, focusProof = false) {
     transactionTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setSelectedLoan(loan);
     setIsRejecting(false);
     setIsReturning(false);
     setActionError('');
-    requestAnimationFrame(() => transactionHeading.current?.focus());
+    requestAnimationFrame(() => {
+      if (focusProof && proofSection.current) {
+        proofSection.current.focus({ preventScroll: true });
+        proofSection.current.scrollIntoView({ block: 'start' });
+      } else transactionHeading.current?.focus();
+    });
   }
 
   function closeTransaction() {
@@ -274,7 +285,8 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
           }} className="min-h-11 w-full rounded-lg border border-[#D9DFE7] bg-white px-3 py-2 font-normal">
             <option value="aktif">Semua status aktif</option>
             <option value="menunggu">Menunggu ({pendingCount})</option>
-            <option value="dipinjam">Siap diambil, dipinjam, atau terlambat ({approvedCount + activeCount + overdueCount})</option>
+            <option value="surat">Verifikasi surat bertanda tangan ({proofQueue.length})</option>
+            <option value="dipinjam">Disetujui, dipinjam, atau terlambat ({approvedCount + activeCount + overdueCount})</option>
             <option value="selesai">Riwayat akhir ({doneCount})</option>
           </select>
         </label>
@@ -293,7 +305,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
       )}
 
       {selectedLoan && (
-        <section aria-labelledby="admin-transaction-title" className="sip-panel max-w-3xl space-y-4 p-4 sm:p-6">
+        <section aria-labelledby="admin-transaction-title" className="sip-panel sip-proof-host max-w-3xl space-y-4 p-4 sm:p-6">
         {/* Panel Header */}
         <div className="flex items-start justify-between gap-3 border-b border-[#D9DFE7] pb-4">
           <div>
@@ -454,14 +466,20 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
             </div>
           )}
 
-          {/* APPROVED → CONFIRM PICKUP */}
+          {(selectedLoan.bukti_pengambilan || canUploadPickupProof(selectedLoan, clock)) && (
+            <div ref={proofSection} tabIndex={-1} className="scroll-mt-4" aria-label="Surat bukti pengambilan">
+              <PickupProof key={selectedLoan.id} loan={selectedLoan} reviewable />
+            </div>
+          )}
           {selectedLoan.status === 'disetujui' && (
             <div className="pt-3 border-t border-gray-100 bg-green-50 p-3 rounded-lg border border-green-100 space-y-2 text-center text-xs">
               <p className="font-medium text-green-700 flex items-center justify-center gap-1">
                 <Check className="w-3.5 h-3.5" />
                 Telah Disetujui TU
               </p>
-              {!stockBlocked && (selectedLoan.pengambilan_perlu_diperiksa || selectedPickup?.pickupOpen ? (
+              {!stockBlocked && !selectedLoan.pengambilan_perlu_diperiksa && !selectedProofVerified && !selectedPickup?.pickupClosed ? (
+                <p className="rounded-md bg-amber-50 p-2.5 text-sm text-amber-900">Pengambilan dapat dicatat setelah surat bertanda tangan terverifikasi.</p>
+              ) : !stockBlocked && (selectedLoan.pengambilan_perlu_diperiksa || selectedPickup?.pickupOpen ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -499,7 +517,6 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
           </section>}
 
           {/* BORROWED → RETURN */}
-          <PickupProof key={selectedLoan.id} loan={selectedLoan} reviewable />
           <PickupCorrectionRecord loan={selectedLoan} />
           {selectedLoan.status === 'tidak_diambil' && <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">Pengajuan ditutup karena barang tidak pernah diambil.</p>}
           {(selectedLoan.status === 'dipinjam' || selectedLoan.status === 'terlambat') && (
@@ -556,7 +573,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
               const returning = loan.status === 'dipinjam' || loan.status === 'terlambat';
               const approved = loan.status === 'disetujui';
               const needsAdjustment = approved && loan.penyesuaian_stok?.status === 'perlu_penyesuaian' && !loan.pengambilan_perlu_diperiksa;
-              const pickupOpen = approved && loanDeadlines(loan, clock, calendar).pickupOpen;
+              const pickupOpen = approved && hasVerifiedPickupProof(loan) && loanDeadlines(loan, clock, calendar).pickupOpen;
               const reviewExtension = loan.status === 'dipinjam' && loan.alur_harian?.perpanjangan?.at(-1)?.status === 'menunggu';
               const showPickupSchedule = !returning && loan.status !== 'selesai';
               const scheduleDate = showPickupSchedule ? loan.tgl_mulai : loan.tgl_kembali_rencana;
@@ -566,6 +583,10 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
 
               if (loan.status === 'menunggu_surat') action = 'Periksa surat';
               else if (pendingVerification) action = 'Periksa pengajuan';
+              else if (needsProofReview(loan)) {
+                action = 'Periksa surat bertanda tangan';
+                openAction = () => openTransaction(loan, true);
+              }
               else if (needsAdjustment) action = 'Periksa penyesuaian stok';
               else if (approved && loan.pengambilan_perlu_diperiksa) {
                 action = 'Koreksi pengambilan';
@@ -634,7 +655,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
         isOpen={confirmation !== null}
         title={confirmation?.type === 'approve' ? 'Setujui peminjaman?' : 'Konfirmasi barang diambil?'}
         description={confirmation?.type === 'approve'
-          ? 'Pengajuan yang telah diverifikasi akan berstatus disetujui dan siap diambil peminjam.'
+          ? 'Peminjam dapat mengunggah surat bertanda tangan setelah pengajuan disetujui. Periksa surat sebelum menyerahkan barang.'
           : 'Status transaksi akan berubah menjadi dipinjam setelah barang benar-benar diterima peminjam.'}
         confirmLabel={confirmation?.type === 'approve' ? 'Setujui' : 'Konfirmasi Diambil'}
         onCancel={() => setConfirmation(null)}
@@ -715,7 +736,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
             aria-modal="true"
             aria-labelledby="loan-detail-dialog-title"
             tabIndex={-1}
-            className="sip-panel flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden shadow-lg"
+            className="sip-panel sip-proof-host flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden shadow-lg"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}

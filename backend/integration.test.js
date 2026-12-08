@@ -375,13 +375,19 @@ test('real MySQL: sessions, concurrent stock, transitions, rollback, history and
       assert.ok(!codes.includes(currentCodes[2]));
       await request('admin', `/barang/${created.id}`, 'DELETE', { version: expanded.version });
     });
-    const sendProof = (actor, method, bytes) => fetch(base + '/api/peminjaman/' + active.id + '/bukti-pengambilan', {
+    const sendProof = (actor, method, bytes, loanId = active.id) => fetch(base + '/api/peminjaman/' + loanId + '/bukti-pengambilan', {
       method,
       headers: { 'Content-Type': 'application/octet-stream', 'X-Sipinjam-Request': '1', Cookie: cookies[actor] },
       body: bytes,
     });
     const pdfProof = samplePdf();
-    await t.test('the borrower cannot upload a pickup proof before TU confirms pickup', async () => {
+    async function verifyForPickup(loan) {
+      const response = await sendProof(loan.peminjam_id, 'PUT', pngProof, loan.id);
+      const uploaded = await response.json();
+      assert.equal(response.status, 200, JSON.stringify(uploaded));
+      return request('admin', '/peminjaman/' + loan.id + '/bukti-pengambilan/verifikasi', 'POST', { aksi: 'terima', versi: uploaded.verifikasi_bukti.versi });
+    }
+    await t.test('the borrower cannot upload a pickup proof before TU approves the request', async () => {
       const owner = active.peminjam_id;
       const other = owner === 'a' ? 'b' : 'a';
       assert.equal((await sendProof(owner, 'PUT', Buffer.from('<html>'))).status, 400);
@@ -397,9 +403,10 @@ test('real MySQL: sessions, concurrent stock, transitions, rollback, history and
       const approved = await request('admin', `/peminjaman/${active.id}/action`, 'POST', { action: 'approve', version: received.loan.version });
       const owner = active.peminjam_id;
       const other = owner === 'a' ? 'b' : 'a';
-      assert.equal((await sendProof(owner, 'PUT', pdfProof)).status, 409);
+      assert.equal((await sendProof(other, 'PUT', pdfProof)).status, 403);
       await request('admin', `/peminjaman/${active.id}/action`, 'POST', { action: 'deliver', version: active.version }, 409);
-      const delivered = await request('admin', `/peminjaman/${active.id}/action`, 'POST', { action: 'deliver', version: approved.loan.version });
+      const blocked = await request('admin', `/peminjaman/${active.id}/action`, 'POST', { action: 'deliver', version: approved.loan.version }, 409);
+      assert.match(blocked.error, /verifikasi surat/i);
       assert.equal((await sendProof(owner, 'PUT', pdfHeaderOnly)).status, 400);
       assert.equal((await sendProof('admin', 'GET')).status, 404);
       const uploadedProof = await sendProof(owner, 'PUT', pdfProof);
@@ -407,19 +414,7 @@ test('real MySQL: sessions, concurrent stock, transitions, rollback, history and
       assert.equal((await uploadedProof.json()).verifikasi_bukti?.status, 'menunggu_verifikasi');
       assert.equal((await request(owner, '/bootstrap')).peminjaman.find(l => l.id === active.id).bukti_pengambilan, 'application/pdf');
       assert.equal((await request(other, '/bootstrap')).peminjaman.find(l => l.id === active.id).bukti_pengambilan, undefined);
-      const stockOut = (await request('admin', '/bootstrap')).barang.find(b => b.id === barang.id);
-      assert.equal(stockOut.stok_tersedia, 2, 'three delivered units reduce physical stock');
-      await request('admin', `/peminjaman/${active.id}/action`, 'POST', { action: 'return', version: delivered.loan.version, items: [{ barang_id: barang.id, kondisi_kembali: 'invalid' }] }, 400);
-      const [[before]] = await pool.query('SELECT stok_total FROM barang WHERE id = ?', [barang.id]); assert.equal(before.stok_total, 5);
-      await request('admin', `/peminjaman/${active.id}/action`, 'POST', { action: 'return', version: delivered.loan.version, items: [{ barang_id: barang.id, kondisi_kembali: 'hilang' }] }, 400);
-      const returned = await request('admin', `/peminjaman/${active.id}/action`, 'POST', { action: 'return', version: delivered.loan.version, items: [{ barang_id: barang.id, jumlah_kondisi_kembali: { hilang: 3 }, catatan_kondisi: 'Dicatat' }] });
-      assert.equal(returned.loan.status, 'selesai');
-      assert.equal(returned.loan.tgl_kembali_aktual, today());
-      const archived = await sendProof('admin', 'GET');
-      assert.equal(archived.status, 200);
-      assert.match(archived.headers.get('content-disposition'), /^attachment/);
-      assert.deepEqual(Buffer.from(await archived.arrayBuffer()), pdfProof);
-      assert.equal((await sendProof(other, 'GET')).status, 403);
+      assert.match((await request('admin', `/peminjaman/${active.id}/action`, 'POST', { action: 'deliver', version: approved.loan.version }, 409)).error, /verifikasi surat/i);
       const reviewPath = `/peminjaman/${active.id}/bukti-pengambilan/verifikasi`;
       const previewUrl = base + '/api' + reviewPath.replace('/verifikasi', '?versi=1&tinjau=1');
       assert.equal((await fetch(previewUrl, { headers: { Cookie: cookies[owner] } })).status, 403);
@@ -434,6 +429,7 @@ test('real MySQL: sessions, concurrent stock, transitions, rollback, history and
       await request('admin', reviewPath, 'POST', { aksi: 'terima', versi: 1 }, 422);
       const denied = await request('admin', reviewPath, 'POST', { aksi: 'tolak', versi: 1, catatan: 'Berkas tidak dapat dibuka.' });
       assert.equal(denied.verifikasi_bukti.status, 'perlu_perbaikan');
+      assert.match((await request('admin', `/peminjaman/${active.id}/action`, 'POST', { action: 'deliver', version: approved.loan.version }, 409)).error, /verifikasi surat/i);
       assert.equal((await sendProof(owner, 'PUT', pdfHeaderOnly)).status, 400);
       const resubmitted = await sendProof(owner, 'PUT', pngProof);
       assert.equal(resubmitted.status, 200);
@@ -446,6 +442,23 @@ test('real MySQL: sessions, concurrent stock, transitions, rollback, history and
       assert.deepEqual(verified.verifikasi_bukti.riwayat.map(event => event.aksi), ['unggah', 'tolak', 'ganti', 'terima']);
       assert.ok(verified.verifikasi_bukti.riwayat[2].hash);
       assert.equal((await sendProof(owner, 'PUT', pdfProof)).status, 409);
+      const waitingPickup = (await request(owner, '/bootstrap')).peminjaman.find(l => l.id === active.id);
+      assert.equal(waitingPickup.status, 'disetujui');
+      assert.equal(waitingPickup.tgl_ambil_aktual, null);
+      const delivered = await request('admin', `/peminjaman/${active.id}/action`, 'POST', { action: 'deliver', version: approved.loan.version });
+      const stockOut = (await request('admin', '/bootstrap')).barang.find(b => b.id === barang.id);
+      assert.equal(stockOut.stok_tersedia, 2, 'three delivered units reduce physical stock');
+      await request('admin', `/peminjaman/${active.id}/action`, 'POST', { action: 'return', version: delivered.loan.version, items: [{ barang_id: barang.id, kondisi_kembali: 'invalid' }] }, 400);
+      const [[before]] = await pool.query('SELECT stok_total FROM barang WHERE id = ?', [barang.id]); assert.equal(before.stok_total, 5);
+      await request('admin', `/peminjaman/${active.id}/action`, 'POST', { action: 'return', version: delivered.loan.version, items: [{ barang_id: barang.id, kondisi_kembali: 'hilang' }] }, 400);
+      const returned = await request('admin', `/peminjaman/${active.id}/action`, 'POST', { action: 'return', version: delivered.loan.version, items: [{ barang_id: barang.id, jumlah_kondisi_kembali: { hilang: 3 }, catatan_kondisi: 'Dicatat' }] });
+      assert.equal(returned.loan.status, 'selesai');
+      assert.equal(returned.loan.tgl_kembali_aktual, today());
+      const archived = await sendProof('admin', 'GET');
+      assert.equal(archived.status, 200);
+      assert.match(archived.headers.get('content-disposition'), /^attachment/);
+      assert.deepEqual(Buffer.from(await archived.arrayBuffer()), pngProof);
+      assert.equal((await sendProof(other, 'GET')).status, 403);
       const borrower = (await request(owner, '/bootstrap')).peminjaman.find(l => l.id === active.id);
       assert.equal(borrower.status, 'selesai');
       assert.equal(borrower.verifikasi_bukti.status, 'terverifikasi');
@@ -484,6 +497,7 @@ test('real MySQL: sessions, concurrent stock, transitions, rollback, history and
       const created = (await request('a', '/peminjaman', 'POST', { ...body(1), items: [{ barang_id: one.id, jumlah: 1 }, { barang_id: two.id, jumlah: 1 }] }, 201)).loan;
       const received = (await request('admin', `/peminjaman/${created.id}/action`, 'POST', { action: 'confirm_letter', version: created.version })).loan;
       const approved = (await request('admin', `/peminjaman/${created.id}/action`, 'POST', { action: 'approve', version: received.version })).loan;
+      await verifyForPickup(approved);
       const delivered = (await request('admin', `/peminjaman/${created.id}/action`, 'POST', { action: 'deliver', version: approved.version })).loan;
       const conditions = delivered.items.map((i, n) => ({ barang_id: i.barang_id, kondisi_kembali: n ? 'invalid' : 'hilang' }));
       await request('admin', `/peminjaman/${created.id}/action`, 'POST', { action: 'return', version: delivered.version, items: conditions }, 400);
@@ -520,6 +534,7 @@ test('real MySQL: sessions, concurrent stock, transitions, rollback, history and
       await request('admin', endpoint, 'POST', { ...payload, alasan: '' }, 400);
       await request('admin', endpoint, 'POST', { ...payload, tgl_ambil_aktual: '2099-01-01' }, 400);
       await request('admin', `/peminjaman/${open.id}/action`, 'POST', { action: 'deliver', version: open.version }, 409);
+      assert.equal((await sendProof(open.peminjam_id, 'PUT', pngProof, open.id)).status, 409);
       const corrected = (await request('admin', endpoint, 'POST', payload)).loan;
       assert.equal(corrected.status, 'terlambat');
       assert.equal(corrected.tgl_ambil_aktual, oldDate);
@@ -527,6 +542,7 @@ test('real MySQL: sessions, concurrent stock, transitions, rollback, history and
       assert.equal(corrected.koreksi_pengambilan.petugas_id, 'admin');
       assert.equal(corrected.koreksi_pengambilan.alasan, payload.alasan);
       assert.ok(corrected.koreksi_pengambilan.dicatat_pada);
+      assert.equal((await verifyForPickup(corrected)).verifikasi_bukti.status, 'terverifikasi');
       assert.equal((await request('admin', '/bootstrap')).barang.find(b => b.id === good.id).stok_tersedia, 4);
       await request('admin', endpoint, 'POST', payload, 409);
 
@@ -674,6 +690,7 @@ test('real MySQL: sessions, concurrent stock, transitions, rollback, history and
         const laterBooking = await approve('b', later);
         assert.equal((await bootstrapLoan('b', approved.id)).penyesuaian_stok, null);
         loanClock = new Date(`${firstDay}T08:00:00+07:00`);
+        await verifyForPickup(previous);
         const delivered = (await action(previous, 'deliver')).loan;
         loanClock = new Date(`${nextDay}T08:00:00+07:00`);
         const shortage = await bootstrapLoan('b', approved.id);
@@ -750,6 +767,7 @@ test('real MySQL: sessions, concurrent stock, transitions, rollback, history and
         const printed = await request('b', numberPath, 'POST', {});
         const approved = await approve(await find('b', pending.id));
         loanClock = new Date(`${firstDay}T10:00:00+07:00`);
+        await verifyForPickup(earlier);
         await action(earlier, 'deliver');
         loanClock = new Date(`${day}T07:00:00+07:00`);
         const proposalPath = `/peminjaman/${approved.id}/penyesuaian-stok`;
@@ -820,7 +838,9 @@ test('real MySQL: sessions, concurrent stock, transitions, rollback, history and
       const revisionPath = `/peminjaman/${approved.id}/revisi`;
       await request('b', revisionPath, 'PATCH', revision, 403);
       await request('a', revisionPath, 'PATCH', { ...revision, items: [{ barang_id: good.id, jumlah: 2 }] }, 409);
+      await verifyForPickup(approved);
       const revised = (await request('a', revisionPath, 'PATCH', revision)).loan;
+      assert.equal(revised.verifikasi_bukti?.status, 'perlu_perbaikan');
       assert.equal(revised.status, 'menunggu_surat');
       assert.equal(revised.surat_nomor, null);
       assert.equal(revised.alur_harian.revisi[0].nomor_surat, number);
@@ -828,7 +848,9 @@ test('real MySQL: sessions, concurrent stock, transitions, rollback, history and
       const again = await action(await action(revised, 'confirm_letter'), 'approve');
       const cancelled = await action(again, 'cancel', {}, 'a');
       assert.equal(cancelled.status, 'dibatalkan');
-      const borrowed = await action(await action(await action(await create('a'), 'confirm_letter'), 'approve'), 'deliver');
+      const beforePickup = await action(await action(await create('a'), 'confirm_letter'), 'approve');
+      await verifyForPickup(beforePickup);
+      const borrowed = await action(beforePickup, 'deliver');
       const extensionPath = `/peminjaman/${borrowed.id}/perpanjangan`;
       const input = { action: 'request', version: borrowed.version, tgl_kembali: plusDays(8), note: 'Kegiatan belum selesai.' };
       await request('b', extensionPath, 'POST', input, 403);
@@ -874,6 +896,7 @@ test('real MySQL: sessions, concurrent stock, transitions, rollback, history and
         const morningPath = `/peminjaman/${morningLoan.id}/action`;
         const morningReceived = (await request('admin', morningPath, 'POST', { action: 'confirm_letter', version: morningLoan.version })).loan;
         loanClock = new Date(at(start, '12:00').getTime() - 86400000);
+        await verifyForPickup(approved);
         await request('admin', action, 'POST', { action: 'deliver', version: approved.version }, 409);
         loanClock = at(start, '05:59');
         await request('admin', action, 'POST', { action: 'deliver', version: approved.version }, 409);
@@ -953,6 +976,7 @@ test('real MySQL: sessions, concurrent stock, transitions, rollback, history and
         loanClock = at(start, '07:59');
         await action(approved, 'deliver', 409);
         loanClock = at(start, '08:00');
+        await verifyForPickup(approved);
         const delivered = (await action(approved, 'deliver')).loan;
         assert.equal(delivered.jam_ambil_aktual, '08:00');
         const extensionPath = `/peminjaman/${delivered.id}/perpanjangan`;
@@ -994,6 +1018,7 @@ test('real MySQL: sessions, concurrent stock, transitions, rollback, history and
       const path = `/peminjaman/${created.id}/action`;
       const received = (await request('admin', path, 'POST', { action: 'confirm_letter', version: created.version })).loan;
       const approved = (await request('admin', path, 'POST', { action: 'approve', version: received.version })).loan;
+      await verifyForPickup(approved);
       const delivered = (await request('admin', path, 'POST', { action: 'deliver', version: approved.version })).loan;
       const payload = { action: 'return', version: delivered.version };
       await request('admin', path, 'POST', { ...payload, items: [{ barang_id: good.id, jumlah_kondisi_kembali: { baik: 5, hilang: 1 } }] }, 400);
