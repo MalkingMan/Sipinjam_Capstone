@@ -87,6 +87,12 @@ export default function LoanChangeDialog({ loan, mode, onClose }: {
       <h2 id="loan-change-title" className="mb-1 break-words text-xl font-semibold text-[var(--sip-navy)] sm:text-2xl">{isReplacement ? 'Tinjau barang pengganti' : revision ? 'Revisi pengajuan' : 'Ajukan perpanjangan'}</h2>
       <p className="sip-muted mb-3 break-words text-sm">{loan.kode}</p>
       <p className="sip-muted mb-4 text-sm">{isReplacement ? 'Reservasi saat ini tetap berlaku sampai pengajuan pengganti tersimpan. Setelah mengirim, cetak surat terbaru dan serahkan ke TU untuk persetujuan ulang.' : revision ? 'Setelah revisi, cetak ulang surat dan serahkan ke TU untuk diperiksa kembali.' : 'Tanggal kembali berubah setelah TU menyetujui. Tetap ikuti jadwal lama selama permintaan diproses.'}</p>
+      {revision && loan.bukti_pengambilan && (
+        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+          <p className="font-semibold">{loan.verifikasi_bukti?.status === 'terverifikasi' ? 'Verifikasi surat sebelumnya gugur setelah perubahan disimpan.' : 'Surat yang sudah diunggah perlu diganti.'}</p>
+          <p className="mt-1">Setelah pengajuan versi baru disetujui, unggah ulang surat bertanda tangan yang terbaru dan tunggu verifikasi TU sebelum mengambil barang.</p>
+        </div>
+      )}
       {(alternate || proposal?.jenis === 'kurangi_jumlah') && <p className="mb-4 rounded-[7px] bg-amber-50 p-3 text-sm text-amber-900">Formulir memuat usulan TU. Periksa kembali jumlah, jadwal pengambilan, dan waktu kegiatan sebelum menyimpan.</p>}
       {replacement && <div className="mb-4 space-y-3 rounded-[7px] border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
         <div>

@@ -14,10 +14,12 @@ export default function ReturnConditionFields({ nama, jumlah, kerusakan = tanpaK
     <fieldset className="min-w-0 space-y-2">
       <legend className="mb-1 text-sm font-semibold text-[#172841]">{nama} <span className="sip-muted block font-normal">Jumlah dipinjam · {jumlah} unit</span></legend>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-4">
-        <label className="text-sm font-medium text-[#172841]">
-          {kondisiLabels.baik}
-          <input readOnly value={counts?.baik ?? ''} className={inputClass} />
-        </label>
+        <div className="text-sm font-medium text-[#172841]">
+          <span>Baik (otomatis)</span>
+          <output aria-label="Baik (otomatis)" className="mt-1 flex min-h-11 items-center px-3 text-base font-semibold tabular-nums">
+            {counts?.baik ?? '—'}
+          </output>
+        </div>
         {kondisiRusak.map(key => (
           <label key={key} className="text-sm font-medium text-[#172841]">
             {kondisiLabels[key]}

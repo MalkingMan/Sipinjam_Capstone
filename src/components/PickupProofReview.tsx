@@ -40,7 +40,7 @@ function ProofHistory({ proof }: { proof?: VerifikasiBuktiPengambilan | null }) 
   );
 }
 
-export default function PickupProofReview({ loan, proofEligible }: { loan: Peminjaman; proofEligible: boolean }) {
+export default function PickupProofReview({ loan, proofEligible, openRequest }: { loan: Peminjaman; proofEligible: boolean; openRequest?: number }) {
   const proof = loan.verifikasi_bukti;
   const version = proof?.versi ?? 0;
   const attached = Boolean(loan.bukti_pengambilan);
@@ -59,6 +59,7 @@ export default function PickupProofReview({ loan, proofEligible }: { loan: Pemin
   const [approvalNote, setApprovalNote] = useState('');
   const [error, setError] = useState('');
   const controller = useRef<AbortController | null>(null);
+  const handledOpenRequest = useRef<number | undefined>(undefined);
   const viewerHeading = useRef<HTMLHeadingElement>(null);
   const statusMessage = useRef<HTMLDivElement>(null);
   const noteInput = useRef<HTMLTextAreaElement>(null);
@@ -89,8 +90,8 @@ export default function PickupProofReview({ loan, proofEligible }: { loan: Pemin
     statusMessage.current?.focus();
   }, [preview, busy]);
 
-  async function open() {
-    if (!canOpen || busy) return;
+  const open = useCallback(async () => {
+    if (!canOpen || busy || controller.current) return;
     const request = new AbortController();
     controller.current = request;
     setFile(null);
@@ -127,7 +128,20 @@ export default function PickupProofReview({ loan, proofEligible }: { loan: Pemin
       if (!request.signal.aborted) setBusy(null);
       if (controller.current === request) controller.current = null;
     }
-  }
+  }, [busy, canOpen, loan.id, version]);
+
+  useEffect(() => {
+    if (openRequest === undefined || handledOpenRequest.current === openRequest || !canReview || busy) return;
+    const frame = requestAnimationFrame(() => {
+      handledOpenRequest.current = openRequest;
+      if (preview?.status === 'ready') {
+        viewerHeading.current?.focus();
+      } else {
+        void open();
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [busy, canReview, open, openRequest, preview]);
 
   async function decide(action: 'terima' | 'tolak') {
     if (!canReview || !preview || busy || (action === 'terima' && (preview.status !== 'ready' || !visibleDocument || !checked))) return;

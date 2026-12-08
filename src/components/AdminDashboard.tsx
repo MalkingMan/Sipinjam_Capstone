@@ -39,6 +39,8 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
   const [search, setSearch] = useState('');
   const transactionHeading = useRef<HTMLHeadingElement>(null);
   const proofSection = useRef<HTMLDivElement>(null);
+  const proofRequestSequence = useRef(0);
+  const [proofRequest, setProofRequest] = useState<{ id: string; version: Peminjaman['version']; sequence: number } | null>(null);
   const transactionTrigger = useRef<HTMLElement | null>(null);
   const [pendingRole, setPendingRole] = useState<PendingRoleFilter>('semua');
   const [note, setNote] = useState({ id: '', version: undefined as number | undefined, value: '' });
@@ -50,6 +52,8 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
   const extensionQueue = getPeminjaman().filter(l => l.status === 'dipinjam' && l.alur_harian?.perpanjangan?.at(-1)?.status === 'menunggu');
   const [returnConditions, setReturnConditions] = useState<Record<string, JumlahKerusakan>>({});
   const [returnNotes, setReturnNotes] = useState<Record<string, string>>({});
+  const [returnInspected, setReturnInspected] = useState(false);
+  const returnCountsValid = selectedLoan?.items.every(item => jumlahPengembalian(item.jumlah, returnConditions[item.barang_id]) !== null) ?? false;
   const [isRejecting, setIsRejecting] = useState(false);
   const [isReturning, setIsReturning] = useState(false);
   const [detailLoanId, setDetailLoanId] = useState<string | null>(null);
@@ -75,6 +79,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
     setIsRejecting(false);
     setReturnConditions({});
     setReturnNotes({});
+    setReturnInspected(false);
     setUpdatedLoanId(selectedLoan?.id ?? null);
   }, [busy, selectedLoan, selectionChanged]);
 
@@ -127,6 +132,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
     setIsReturning(false);
     setUpdatedLoanId(null);
     setActionError('');
+    setProofRequest(focusProof ? { id: loan.id, version: loan.version, sequence: ++proofRequestSequence.current } : null);
     requestAnimationFrame(() => {
       if (focusProof && proofSection.current) {
         proofSection.current.focus({ preventScroll: true });
@@ -140,6 +146,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
     setIsRejecting(false);
     setIsReturning(false);
     setUpdatedLoanId(null);
+    setProofRequest(null);
     if (transactionTrigger.current?.isConnected) transactionTrigger.current.focus();
     transactionTrigger.current = null;
   }
@@ -191,6 +198,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
     setActionError('');
     setReturnConditions({});
     setReturnNotes({});
+    setReturnInspected(false);
     setIsReturning(true);
   };
 
@@ -241,7 +249,9 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
     }
   };
 
-  const handleReturnConfirm = (id: string) => performAction(id, 'return');
+  const handleReturnConfirm = (id: string) => {
+    if (returnInspected && returnCountsValid) void performAction(id, 'return');
+  };
 
   return (
     <div id="admin_dashboard" className="sip-page space-y-5 sm:space-y-6">
@@ -486,7 +496,8 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
 
           {(selectedLoan.bukti_pengambilan || canUploadPickupProof(selectedLoan, clock)) && (
             <div ref={proofSection} tabIndex={-1} className="scroll-mt-4" aria-label="Surat bukti pengambilan">
-              <PickupProof key={`${selectedLoan.id}:${selectedLoan.version}`} loan={selectedLoan} reviewable />
+              <PickupProof key={`${selectedLoan.id}:${selectedLoan.version}`} loan={selectedLoan} reviewable
+                openReviewRequest={proofRequest?.id === selectedLoan.id && proofRequest.version === selectedLoan.version ? proofRequest.sequence : undefined} />
             </div>
           )}
           {selectedLoan.status === 'disetujui' && (
@@ -708,14 +719,17 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
             <div className="overflow-y-auto p-4 sm:p-5">
               {actionError && <p role="alert" className="mb-3 text-sm text-red-700">{actionError}</p>}
               <h3 className="text-base font-semibold sm:text-lg">Periksa kondisi tiap barang</h3>
-              <p className="sip-muted mb-4 mt-1 text-sm">Total kondisi harus sesuai jumlah barang yang dipinjam.</p>
+              <p className="sip-muted mb-4 mt-1 text-sm">Isi jumlah barang yang rusak atau hilang. Sisanya dihitung otomatis sebagai barang dalam kondisi baik.</p>
               <div className="space-y-3">
                 {selectedLoan.items.map(it => {
                   const nama = it.barang_nama || allBarang.find(b => b.id === it.barang_id)?.nama || 'Barang';
                   return (
                     <div key={it.barang_id} className="space-y-3 rounded-lg border border-[#D9DFE7] bg-[#F0F3F8] p-3">
                       <ReturnConditionFields nama={nama} jumlah={it.jumlah} kerusakan={returnConditions[it.barang_id]}
-                        onChange={value => setReturnConditions(prev => ({ ...prev, [it.barang_id]: value }))} />
+                        onChange={value => {
+                          setReturnConditions(prev => ({ ...prev, [it.barang_id]: value }));
+                          setReturnInspected(false);
+                        }} />
                       <label className="grid gap-1 text-sm font-medium">
                         Catatan kondisi (opsional)
                         <textarea aria-label={"Catatan kondisi " + nama} rows={2} maxLength={1000}
@@ -729,10 +743,15 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
                 })}
               </div>
               <p className="sip-muted mt-4 text-sm">Barang rusak berat atau hilang akan mengurangi stok.</p>
+              <label className="mt-3 flex min-h-11 items-center gap-2 text-sm font-medium">
+                <input type="checkbox" checked={returnInspected} disabled={busy || !returnCountsValid}
+                  className="size-4 shrink-0 accent-[var(--sip-blue)]" onChange={event => setReturnInspected(event.target.checked)} />
+                Saya sudah memeriksa kondisi dan jumlah semua barang.
+              </label>
             </div>
 
             <footer className="flex flex-wrap gap-2 border-t border-[#D9DFE7] bg-white p-3 sm:p-4">
-              <button type="button" onClick={() => handleReturnConfirm(selectedLoan.id)} disabled={busy}
+              <button type="button" onClick={() => handleReturnConfirm(selectedLoan.id)} disabled={busy || !returnInspected || !returnCountsValid}
                 className="sip-button grow sm:grow-0">
                 <Check aria-hidden="true" className="size-4 shrink-0" /> Konfirmasi pengembalian
               </button>

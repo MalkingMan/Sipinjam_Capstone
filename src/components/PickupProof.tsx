@@ -144,11 +144,13 @@ function BorrowerProof({ loan, editable, proofEligible }: {
   );
 }
 
-export default function PickupProof({ loan, editable = false, reviewable = false }: { loan: Peminjaman; editable?: boolean; reviewable?: boolean }) {
+export default function PickupProof({ loan, editable = false, reviewable = false, openReviewRequest }: {
+  loan: Peminjaman; editable?: boolean; reviewable?: boolean; openReviewRequest?: number;
+}) {
   const current = getPeminjaman().find(item => item.id === loan.id) ?? loan;
   const proofEligible = canUploadPickupProof(current);
   if (!current.bukti_pengambilan && !proofEligible) return null;
 
-  if (reviewable) return <PickupProofReview key={current.id} loan={current} proofEligible={proofEligible} />;
+  if (reviewable) return <PickupProofReview key={current.id} loan={current} proofEligible={proofEligible} openRequest={openReviewRequest} />;
   return <BorrowerProof key={current.id} loan={current} editable={editable} proofEligible={proofEligible} />;
 }

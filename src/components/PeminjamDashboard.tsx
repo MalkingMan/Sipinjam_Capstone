@@ -11,7 +11,7 @@ import LoanNextStep, { pickupLabel } from './LoanNextStep';
 interface PeminjamDashboardProps {
   currentUser: User;
   onNavigate: (tab: string) => void;
-  onSelectPeminjaman: (loan: Peminjaman) => void;
+  onSelectPeminjaman: (loan: Peminjaman, section?: 'proof') => void;
 }
 
 const labels: Record<PeminjamanStatus, string> = {
@@ -47,6 +47,8 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
   const task = getDashboardTask(loans, clock, calendar);
   const todayHours = serviceHours(calendar, clock.date);
   const incompleteProofs = loans.filter((loan) => canUploadPickupProof(loan, clock) && loan.verifikasi_bukti?.status !== 'terverifikasi');
+  const proofNeedsAction = incompleteProofs.filter(loan => !loan.bukti_pengambilan || loan.verifikasi_bukti?.status === 'perlu_perbaikan');
+  const proofWaiting = incompleteProofs.filter(loan => loan.bukti_pengambilan && loan.verifikasi_bukti?.status !== 'perlu_perbaikan');
   const reminders = loans.filter((loan) => loan.status === 'terlambat' || (loan.status === 'dipinjam' && loan.tgl_kembali_rencana <= clock.date));
   const openCatalog = () => onNavigate('katalog');
 
@@ -104,7 +106,11 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
         {kind === 'letter' ? <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => onNavigate(`cetak_surat_${loan.id}`)} className="sip-button">Cetak surat</button>
           <button type="button" onClick={() => onSelectPeminjaman(loan)} className="sip-button-secondary">Lihat detail</button>
-        </div> : <button type="button" onClick={() => onSelectPeminjaman(loan)} className="sip-button w-fit">
+        </div> : kind === 'proof' ? (
+          <button type="button" onClick={() => onSelectPeminjaman(loan, 'proof')} className="sip-button w-fit">
+            <Upload size={17} aria-hidden="true" /> {loan.verifikasi_bukti?.status === 'perlu_perbaikan' ? 'Unggah ulang surat' : 'Unggah surat'}
+          </button>
+        ) : <button type="button" onClick={() => onSelectPeminjaman(loan)} className="sip-button w-fit">
           <ArrowRight size={17} aria-hidden="true" /> Lihat detail
         </button>}
       </>
@@ -165,21 +171,37 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
         </section>
       </div>
 
-      {incompleteProofs.length > 0 && (
+      {proofNeedsAction.length > 0 && (
         <section aria-labelledby="pickup-proof-reminder" className="rounded-[10px] border border-amber-200 bg-[#f8eddb] p-4 text-[#76461b] sm:p-5">
-          <h2 id="pickup-proof-reminder" className="font-semibold">Bukti pengambilan belum lengkap</h2>
-          <p className="mt-1 text-sm">Unggah surat bertanda tangan dan tunggu verifikasi TU sebelum mengambil barang. Untuk pinjaman lama, lengkapi surat agar bisa diarsipkan.</p>
+          <h2 id="pickup-proof-reminder" className="font-semibold">Surat perlu tindakan Anda</h2>
+          <p className="mt-1 text-sm">Lengkapi unggahan atau perbaiki surat sesuai catatan TU.</p>
           <ul className="mt-2 divide-y divide-amber-200">
-            {incompleteProofs.map((loan) => {
-              const action = loan.verifikasi_bukti?.status === 'perlu_perbaikan' ? 'Perbaiki bukti'
-                : loan.bukti_pengambilan ? 'Lihat bukti' : 'Unggah surat bertanda tangan';
+            {proofNeedsAction.map((loan) => {
+              const correction = loan.verifikasi_bukti?.status === 'perlu_perbaikan';
+              const action = correction ? 'Unggah ulang surat' : 'Unggah surat bertanda tangan';
               return <li key={loan.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-                <span className="break-words font-semibold">{loan.kode} · {loan.keperluan}</span>
-                <button type="button" onClick={() => onSelectPeminjaman(loan)} aria-label={`${action} untuk ${loan.kode}`} className="sip-button-secondary">
+                <div className="min-w-0">
+                  <p className="break-words font-semibold">{loan.kode} · {loan.keperluan}</p>
+                  <p>{correction ? 'Perlu perbaikan' : 'Belum diunggah'}</p>
+                </div>
+                <button type="button" onClick={() => onSelectPeminjaman(loan, 'proof')} aria-label={`${action} untuk ${loan.kode}`} className="sip-button-secondary">
                   <Upload size={17} aria-hidden="true" /> {action}
                 </button>
               </li>;
             })}
+          </ul>
+        </section>
+      )}
+
+      {proofWaiting.length > 0 && (
+        <section aria-labelledby="pickup-proof-pending" className="sip-panel p-4 sm:p-5">
+          <h2 id="pickup-proof-pending" className="font-semibold">Menunggu verifikasi TU</h2>
+          <p className="sip-muted mt-1 text-sm">Unggahan sudah tersimpan. Tunggu hasil pemeriksaan TU.</p>
+          <ul className="mt-2 divide-y divide-[var(--sip-border)]">
+            {proofWaiting.map(loan => <li key={loan.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+              <span className="min-w-0 break-words font-semibold">{loan.kode} · {loan.keperluan}</span>
+              <button type="button" onClick={() => onSelectPeminjaman(loan, 'proof')} className="sip-button-link" aria-label={`Lihat bukti untuk ${loan.kode}`}>Lihat bukti</button>
+            </li>)}
           </ul>
         </section>
       )}

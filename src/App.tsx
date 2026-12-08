@@ -6,7 +6,7 @@ import AdminAccounts from './components/AdminAccounts';
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { User, Peminjaman, DetailPeminjaman } from "./types";
 import { getCurrentUser, setCurrentUser, getPeminjaman, getDaftarPinjam, saveDaftarPinjam, clearDaftarPinjam, hydrateFromBackend, reportSyncError } from "./data/db";
 import { apiLogout } from './data/api';
@@ -68,6 +68,8 @@ export default function App() {
     };
   }, []);
   const [selectedPJMDetail, setSelectedPJMDetail] = useState<Peminjaman | null>(null);
+  const [proofShortcutLoanId, setProofShortcutLoanId] = useState<string | null>(null);
+  const proofShortcutTarget = useRef<HTMLDivElement>(null);
   const [, setRefreshKey] = useState<number>(0);
   const [syncError, setSyncError] = useState<string | null>(null);
   useEffect(() => {
@@ -78,7 +80,7 @@ export default function App() {
       setSelectedPJMDetail(previous => previous ? getPeminjaman().find(l => l.id === previous.id) || null : null);
     };
     const onExpired = () => {
-      setCurrentUser(null); setUser(null); setDaftarPinjam([]); setSelectedPJMDetail(null); setIsDaftarPinjamOpen(false);
+      setCurrentUser(null); setUser(null); setDaftarPinjam([]); setSelectedPJMDetail(null); setProofShortcutLoanId(null); setIsDaftarPinjamOpen(false);
       setSyncError('Sesi berakhir. Silakan masuk kembali.');
     };
     window.addEventListener('sipinjam-sync-error', onError);
@@ -100,8 +102,22 @@ export default function App() {
     document.addEventListener('visibilitychange', refresh);
     return () => { clearInterval(timer); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
   }, [currentUser?.id]);
-  const closeLoanDetail = useCallback(() => setSelectedPJMDetail(null), []);
+  const closeLoanDetail = useCallback(() => {
+    setSelectedPJMDetail(null);
+    setProofShortcutLoanId(null);
+  }, []);
   const loanDialogRef = useAccessibleDialog<HTMLDivElement>(selectedPJMDetail !== null, closeLoanDetail);
+  const selectedLoanId = selectedPJMDetail?.id;
+  useEffect(() => {
+    if (proofShortcutLoanId !== selectedLoanId) return;
+    proofShortcutTarget.current?.focus({ preventScroll: true });
+    proofShortcutTarget.current?.scrollIntoView({ block: 'start' });
+  }, [proofShortcutLoanId, selectedLoanId]);
+
+  function openLoanDetail(loan: Peminjaman, section?: 'proof') {
+    setProofShortcutLoanId(section === 'proof' ? loan.id : null);
+    setSelectedPJMDetail(loan);
+  }
 
   const [daftarPinjam, setDaftarPinjam] = useState<DetailPeminjaman[]>(() => getDaftarPinjam(currentUser?.id));
   const [isDaftarPinjamOpen, setIsDaftarPinjamOpen] = useState(false);
@@ -155,7 +171,7 @@ export default function App() {
     setUser(null);
     setDaftarPinjam([]);
     setIsDaftarPinjamOpen(false);
-    setSelectedPJMDetail(null);
+    closeLoanDetail();
     navigate("dashboard", true);
   };
 
@@ -254,7 +270,7 @@ export default function App() {
             key={currentUser.id}
             currentUser={currentUser}
             onNavigate={navigate}
-            onSelectPeminjaman={setSelectedPJMDetail}
+            onSelectPeminjaman={openLoanDetail}
           />
         )}
 
@@ -304,7 +320,7 @@ export default function App() {
           <PeminjamanSaya
             key={currentUser.id}
             currentUser={currentUser}
-            onSelectPeminjaman={setSelectedPJMDetail}
+            onSelectPeminjaman={openLoanDetail}
             onNavigate={navigate}
           />
         )}
@@ -386,7 +402,9 @@ export default function App() {
               <LoanNextStep loan={selectedPJMDetail} />
 
               {/* Peminjam */}
-              <PickupProof key={selectedPJMDetail.id} loan={selectedPJMDetail} editable={currentUser.role !== "admin" && selectedPJMDetail.peminjam_id === currentUser.id} />
+              <div ref={proofShortcutTarget} data-proof-shortcut-target tabIndex={-1} role="region" aria-label="Surat bukti pengambilan" className="empty:hidden scroll-mt-3">
+                <PickupProof key={selectedPJMDetail.id} loan={selectedPJMDetail} editable={currentUser.role !== "admin" && selectedPJMDetail.peminjam_id === currentUser.id} />
+              </div>
 
               <div className="border border-gray-100 rounded-lg p-3 space-y-1 bg-white">
                 <p className="font-medium text-gray-900">
