@@ -11,6 +11,7 @@ import { useState } from 'react';
 import ConfirmDialog from './ConfirmDialog';
 import LoanNextStep, { pickupLabel } from './LoanNextStep';
 import LoanChangeDialog, { type LoanChangeMode } from './LoanChangeDialog';
+import { canUploadPickupProof, hasVerifiedPickupProof, schoolClock } from '../../shared/loan-time.js';
 
 interface PeminjamanSayaProps {
   key?: any;
@@ -29,18 +30,21 @@ export default function PeminjamanSaya({ currentUser, onSelectPeminjaman, onNavi
   const allBarang = getBarang();
 
   const myLoans = allLoans.filter((l) => l.peminjam_id === currentUser.id);
-  const filteredLoans = myLoans.filter((l) => {
-    if (filter === 'semua') return true;
-    if (filter === 'menunggu') return l.status === 'menunggu' || l.status === 'menunggu_surat' || l.status === 'menunggu_verifikasi';
-    if (filter === 'siap') return l.status === 'disetujui' && pickupLabel(l) === 'Siap Diambil';
-    if (filter === 'dipinjam') return l.status === 'dipinjam';
-    return l.status === filter;
-  });
+  const clock = schoolClock();
+  const waitingLoans = myLoans.filter(loan => (
+    ['menunggu', 'menunggu_surat', 'menunggu_verifikasi'].includes(loan.status) ||
+    (loan.status === 'disetujui' && canUploadPickupProof(loan, clock) && !hasVerifiedPickupProof(loan))
+  ));
+  const readyLoans = myLoans.filter(loan => loan.status === 'disetujui' && pickupLabel(loan, clock) === 'Siap Diambil');
+  const loanGroups: Partial<Record<typeof filter, Peminjaman[]>> = {
+    semua: myLoans, menunggu: waitingLoans, siap: readyLoans,
+  };
+  const filteredLoans = loanGroups[filter] ?? myLoans.filter(loan => loan.status === filter);
 
   const tabFilters: { key: typeof filter; label: string }[] = [
     { key: 'semua', label: `Semua status (${myLoans.length})` },
-    { key: 'menunggu', label: `Menunggu (${myLoans.filter(l => l.status === 'menunggu' || l.status === 'menunggu_surat' || l.status === 'menunggu_verifikasi').length})` },
-    { key: 'siap', label: `Siap Diambil (${myLoans.filter(l => l.status === 'disetujui' && pickupLabel(l) === 'Siap Diambil').length})` },
+    { key: 'menunggu', label: `Menunggu (${waitingLoans.length})` },
+    { key: 'siap', label: `Siap Diambil (${readyLoans.length})` },
     { key: 'kedaluwarsa', label: `Kedaluwarsa (${myLoans.filter(l => l.status === 'kedaluwarsa').length})` },
     { key: 'dipinjam', label: 'Dipinjam (' + myLoans.filter(l => l.status === 'dipinjam').length + ')' },
     { key: 'terlambat', label: 'Terlambat (' + myLoans.filter(l => l.status === 'terlambat').length + ')' },

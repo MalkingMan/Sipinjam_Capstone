@@ -7,7 +7,7 @@ import { canUploadPickupProof, hasVerifiedPickupProof, loanDays, loanDeadlines, 
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { User, Peminjaman } from '../types';
 import { getPeminjaman, getBarang, getServiceCalendar, actOnLoan, extendLoan, LoanAction, hydrateFromBackend } from '../data/db';
 import { fmtTgl } from '../utils';
@@ -31,16 +31,19 @@ type PendingRoleFilter = keyof typeof pendingRoleLabels;
 
 export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboardProps) {
   const [selection, setSelectedLoan] = useState<Peminjaman | null>(null);
-  const selectedLoan = selection && (getPeminjaman().find(loan => loan.id === selection.id && loan.version === selection.version) || selection);
+  const allLoans = getPeminjaman();
+  const selectedLoan = selection ? allLoans.find(loan => loan.id === selection.id) ?? null : null;
+  const selectionChanged = Boolean(selection && (!selectedLoan || selectedLoan.version !== selection.version));
+  const [updatedLoanId, setUpdatedLoanId] = useState<string | null>(null);
   const [activeListTab, setActiveListTab] = useState<BottomTab>('aktif');
   const [search, setSearch] = useState('');
   const transactionHeading = useRef<HTMLHeadingElement>(null);
   const proofSection = useRef<HTMLDivElement>(null);
   const transactionTrigger = useRef<HTMLElement | null>(null);
   const [pendingRole, setPendingRole] = useState<PendingRoleFilter>('semua');
-  const [note, setNote] = useState({ id: '', value: '' });
-  const adminNote = selectedLoan?.id === note.id ? note.value : '';
-  const setAdminNote = (value: string) => setNote({ id: selectedLoan?.id || '', value });
+  const [note, setNote] = useState({ id: '', version: undefined as number | undefined, value: '' });
+  const adminNote = selectedLoan?.id === note.id && selectedLoan.version === note.version ? note.value : '';
+  const setAdminNote = (value: string) => setNote({ id: selectedLoan?.id || '', version: selectedLoan?.version, value });
   const [proof, setProof] = useState({ id: '', version: undefined as number | undefined, value: '' });
   const approvalProof = selectedLoan && selectedLoan.id === proof.id && selectedLoan.version === proof.version ? proof.value : '';
   const extension = selectedLoan?.alur_harian?.perpanjangan?.at(-1);
@@ -49,7 +52,8 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
   const [returnNotes, setReturnNotes] = useState<Record<string, string>>({});
   const [isRejecting, setIsRejecting] = useState(false);
   const [isReturning, setIsReturning] = useState(false);
-  const [detailLoan, setDetailLoan] = useState<Peminjaman | null>(null);
+  const [detailLoanId, setDetailLoanId] = useState<string | null>(null);
+  const detailLoan = detailLoanId ? allLoans.find(loan => loan.id === detailLoanId) : undefined;
   const [correctionLoan, setCorrectionLoan] = useState<Peminjaman | null>(null);
   const closeCorrection = useCallback(() => setCorrectionLoan(null), []);
   const [confirmation, setConfirmation] = useState<{ type: 'approve' | 'deliver'; loanId: string } | null>(null);
@@ -57,11 +61,23 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   const closeReturnDialog = useCallback(() => { if (!busyRef.current) setIsReturning(false); }, []);
-  const closeDetailDialog = useCallback(() => setDetailLoan(null), []);
-  const returnDialogRef = useAccessibleDialog<HTMLDivElement>(isReturning, closeReturnDialog);
+  const closeDetailDialog = useCallback(() => setDetailLoanId(null), []);
+  const showReturnDialog = isReturning && !selectionChanged && Boolean(selectedLoan);
+  const returnDialogRef = useAccessibleDialog<HTMLDivElement>(showReturnDialog, closeReturnDialog);
   const detailDialogRef = useAccessibleDialog<HTMLDivElement>(Boolean(detailLoan), closeDetailDialog);
 
-  const allLoans = getPeminjaman();
+  useEffect(() => {
+    if (!selectionChanged || busy) return;
+    setSelectedLoan(selectedLoan);
+    setConfirmation(null);
+    setCorrectionLoan(null);
+    setIsReturning(false);
+    setIsRejecting(false);
+    setReturnConditions({});
+    setReturnNotes({});
+    setUpdatedLoanId(selectedLoan?.id ?? null);
+  }, [busy, selectedLoan, selectionChanged]);
+
   const allBarang = getBarang();
   const clock = schoolClock();
   const calendar = getServiceCalendar();
@@ -109,6 +125,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
     setSelectedLoan(loan);
     setIsRejecting(false);
     setIsReturning(false);
+    setUpdatedLoanId(null);
     setActionError('');
     requestAnimationFrame(() => {
       if (focusProof && proofSection.current) {
@@ -122,12 +139,13 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
     setSelectedLoan(null);
     setIsRejecting(false);
     setIsReturning(false);
+    setUpdatedLoanId(null);
     if (transactionTrigger.current?.isConnected) transactionTrigger.current.focus();
     transactionTrigger.current = null;
   }
 
   const performAction = async (loanId: string, action: LoanAction) => {
-    if (busyRef.current) return;
+    if (busyRef.current || selectionChanged) return;
     const loan = selectedLoan?.id === loanId ? selectedLoan : getPeminjaman().find(l => l.id === loanId);
     if (!loan) return;
     busyRef.current = true; setBusy(true); setActionError('');
@@ -150,12 +168,10 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
     } catch (error) {
       setActionError(error instanceof Error ? error.message : 'Tindakan belum tersimpan.');
       await hydrateFromBackend();
-      const latest = getPeminjaman().find(l => l.id === loanId);
-      if (latest) setSelectedLoan(latest);
     } finally { busyRef.current = false; setBusy(false); }
   };
   async function decideExtension(action: 'approve' | 'reject') {
-    if (!selectedLoan || busyRef.current) return;
+    if (!selectedLoan || busyRef.current || selectionChanged) return;
     busyRef.current = true; setBusy(true); setActionError('');
     try {
       const result = await extendLoan(selectedLoan, action, { note: adminNote.trim(), verifikasi_pembina: approvalProof });
@@ -163,7 +179,6 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
     } catch (error) {
       setActionError(error instanceof Error ? error.message : 'Keputusan belum tersimpan.');
       await hydrateFromBackend();
-      setSelectedLoan(getPeminjaman().find(l => l.id === selectedLoan.id) || selectedLoan);
     } finally { busyRef.current = false; setBusy(false); }
   }
 
@@ -325,7 +340,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
         {/* Content */}
         <div className="space-y-3 text-sm">
           <button
-            onClick={() => setDetailLoan(selectedLoan)}
+            onClick={() => setDetailLoanId(selectedLoan.id)}
             className="sip-button-secondary"
           >
             <ClipboardList className="w-3.5 h-3.5" />
@@ -378,6 +393,9 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
             </div>
           </div>
 
+          {updatedLoanId === selectedLoan.id && <p role="status" className="rounded-lg border border-[var(--sip-border)] bg-[var(--sip-tint)] p-3 text-sm text-[var(--sip-navy)]">
+            Data transaksi diperbarui. Periksa detail terbaru sebelum melanjutkan.
+          </p>}
           <LoanNextStep loan={selectedLoan} admin />
           {stockBlocked && <StockAdjustmentForm key={`${selectedLoan.id}:${selectedLoan.version}`} loan={selectedLoan} goods={allBarang} onSaved={setSelectedLoan} />}
           {selectedLoan.alur_harian?.verifikasi_pembina && <p className="rounded-lg bg-slate-50 p-3 text-sm">Persetujuan pembina diperiksa oleh {selectedLoan.alur_harian.verifikasi_pembina.petugas_nama}. Bukti {selectedLoan.alur_harian.verifikasi_pembina.bukti}.</p>}
@@ -468,7 +486,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
 
           {(selectedLoan.bukti_pengambilan || canUploadPickupProof(selectedLoan, clock)) && (
             <div ref={proofSection} tabIndex={-1} className="scroll-mt-4" aria-label="Surat bukti pengambilan">
-              <PickupProof key={selectedLoan.id} loan={selectedLoan} reviewable />
+              <PickupProof key={`${selectedLoan.id}:${selectedLoan.version}`} loan={selectedLoan} reviewable />
             </div>
           )}
           {selectedLoan.status === 'disetujui' && (
@@ -649,10 +667,10 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
 
       <p className="sip-muted text-sm">{activeCount} dipinjam · {overdueCount} terlambat kembali · {totalItemCount} jenis barang</p>
 
-      {correctionLoan && <PickupCorrectionDialog key={correctionLoan.id} loan={correctionLoan} onClose={closeCorrection} onSaved={(loan) => { setCorrectionLoan(null); setSelectedLoan(loan); setActiveListTab(loan.status === 'terlambat' ? 'dipinjam' : 'selesai'); onRefresh(); }} />}
+      {correctionLoan && !selectionChanged && <PickupCorrectionDialog key={correctionLoan.id} loan={correctionLoan} onClose={closeCorrection} onSaved={(loan) => { setCorrectionLoan(null); setSelectedLoan(loan); setActiveListTab(loan.status === 'terlambat' ? 'dipinjam' : 'selesai'); onRefresh(); }} />}
       <ConfirmDialog
         error={actionError}
-        isOpen={confirmation !== null}
+        isOpen={confirmation !== null && !selectionChanged}
         title={confirmation?.type === 'approve' ? 'Setujui peminjaman?' : 'Konfirmasi barang diambil?'}
         description={confirmation?.type === 'approve'
           ? 'Peminjam dapat mengunggah surat bertanda tangan setelah pengajuan disetujui. Periksa surat sebelum menyerahkan barang.'
@@ -665,7 +683,7 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
         }}
       />
 
-      {isReturning && selectedLoan && (
+      {showReturnDialog && selectedLoan && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#172841]/50 p-3 sm:p-5" onClick={closeReturnDialog}>
           <div
             ref={returnDialogRef}

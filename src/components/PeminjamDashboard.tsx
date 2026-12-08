@@ -242,8 +242,8 @@ export default function PeminjamDashboard({ currentUser, onNavigate, onSelectPem
         <ol className="sip-muted list-decimal space-y-2 pb-4 pl-5">
           <li>Pilih jadwal dan barang dari katalog.</li>
           <li>Isi data kegiatan. Jika status menunggu surat fisik, cetak surat dan serahkan ke TU.</li>
-          <li>Ikuti petunjuk pada Peminjaman Saya untuk mengambil barang.</li>
-          <li>Unggah surat bertanda tangan setelah pengambilan dicatat, lalu kembalikan barang sesuai jadwal.</li>
+          <li>Setelah pengajuan disetujui, unggah surat bertanda tangan dan tunggu verifikasi TU sebelum mengambil barang.</li>
+          <li>Cek jadwal di Peminjaman Saya, ambil barang saat siap, lalu kembalikan sesuai jadwal.</li>
         </ol>
       </details>
     </div>
