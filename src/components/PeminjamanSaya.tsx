@@ -184,12 +184,16 @@ const loanStatusDisplay = {
 };
 
 function LoanStatus({ loan }: { loan: Peminjaman }) {
-  const [label, color] = loan.status === 'disetujui'
-    ? [pickupLabel(loan), loan.penyesuaian_stok?.status === 'perlu_penyesuaian' ? 'bg-amber-50 text-amber-900' : 'bg-green-50 text-green-800']
+  const pickup = loan.status === 'disetujui' ? pickupLabel(loan) : null;
+  const [label, color] = pickup
+    ? [pickup, loan.penyesuaian_stok?.status === 'perlu_penyesuaian' ? 'bg-amber-50 text-amber-900' : 'bg-green-50 text-green-800']
     : loanStatusDisplay[loan.status] ?? [loan.status, 'bg-[var(--sip-paper)] text-[var(--sip-muted)]'];
+  const statusColor = pickup === 'Menunggu verifikasi surat TU'
+    ? 'bg-[var(--sip-tint)] text-[var(--sip-navy)]'
+    : color;
 
   return (
-    <span className={`inline-flex max-w-full items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${color}`}>
+    <span className={`inline-flex max-w-full items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${statusColor}`}>
       {loan.status === 'terlambat' && <AlertTriangle aria-hidden="true" className="h-3 w-3 shrink-0" />}
       {label}
     </span>

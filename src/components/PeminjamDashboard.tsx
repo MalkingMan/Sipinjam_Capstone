@@ -29,6 +29,7 @@ const labels: Record<PeminjamanStatus, string> = {
 };
 
 function statusTone(status: PeminjamanStatus, label: string) {
+  if (label === 'Menunggu verifikasi surat TU') return 'bg-[var(--sip-tint)] text-[var(--sip-navy)]';
   if (status === 'selesai' || label === 'Siap Diambil') return 'bg-[#e8f2e9] text-[#245940]';
   if (status === 'terlambat' || status === 'ditolak') return 'bg-[#fae9e8] text-[#982f35]';
   if (status.startsWith('menunggu') || status === 'disetujui') return 'bg-[#f8eddb] text-[#76461b]';
