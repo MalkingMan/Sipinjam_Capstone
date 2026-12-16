@@ -51,6 +51,10 @@ export function mountIdentity(app, pool, { transaction, route, text, isAdmin, co
     return { user_id: user.id, nis_nip: user.nis_nip, nama: user.nama, code, purpose, expires_in_hours };
   }
   app.get('/api/health', (req,res) => res.json({ok:true}));
+  app.get('/api/ready', route(async (req,res) => {
+    await pool.query('SELECT 1');
+    res.json({ ok: true, database: 'ok' });
+  }));
   app.post('/api/login', route(async (req,res) => {
     await rateLimit(req);
     const nis=text(req.body.nis_nip,50,true), password=req.body.password;
