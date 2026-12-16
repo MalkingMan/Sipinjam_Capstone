@@ -19,6 +19,6 @@ const pool = mysql.createPool({
   dateStrings: true,
 });
 
-if (process.env.VERCEL === '1') attachDatabasePool(pool);
+if (process.env.VERCEL === '1') attachDatabasePool(pool.pool);
 
 export default pool;
