@@ -12,7 +12,7 @@ Vercel menyajikan frontend Vite dan menjalankan API Express dari `api/[...path].
 
 ## Environment Variables
 
-Isi pada **Preview** terlebih dahulu, lalu salin ke **Production** setelah preview diverifikasi. Jangan simpan nilainya di Git.
+Simpan koneksi untuk setiap environment secara terpisah. **Preview harus memakai database staging**; jangan hubungkan preview ke database operasional. Isi **Production** dengan koneksi database operasional setelah preview lolos pemeriksaan. Jangan simpan nilainya di Git.
 
 | Key | Nilai |
 | --- | --- |
