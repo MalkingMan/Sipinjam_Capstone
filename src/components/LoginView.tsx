@@ -32,6 +32,10 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
       setError('NIS / NIP dan password wajib diisi.');
       return;
     }
+    if (/^[a-f\d]{36}$/i.test(currentPassword)) {
+      setError('Kode aktivasi dari TU bukan kata sandi login. Pilih “Gunakan kode dari TU” untuk membuat kata sandi pribadi terlebih dahulu.');
+      return;
+    }
 
     setIsLoading(true);
     setError(null);
