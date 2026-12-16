@@ -11,7 +11,7 @@ import { useState } from 'react';
 import ConfirmDialog from './ConfirmDialog';
 import LoanNextStep, { pickupLabel } from './LoanNextStep';
 import LoanChangeDialog, { type LoanChangeMode } from './LoanChangeDialog';
-import { canUploadPickupProof, hasVerifiedPickupProof, schoolClock } from '../../shared/loan-time.js';
+import { canUploadPickupProof, schoolClock } from '../../shared/loan-time.js';
 
 interface PeminjamanSayaProps {
   key?: any;
@@ -33,7 +33,7 @@ export default function PeminjamanSaya({ currentUser, onSelectPeminjaman, onNavi
   const clock = schoolClock();
   const waitingLoans = myLoans.filter(loan => (
     ['menunggu', 'menunggu_surat', 'menunggu_verifikasi'].includes(loan.status) ||
-    (loan.status === 'disetujui' && canUploadPickupProof(loan, clock) && !hasVerifiedPickupProof(loan))
+    (loan.status === 'disetujui' && canUploadPickupProof(loan, clock) && pickupLabel(loan, clock) !== 'Siap Diambil')
   ));
   const readyLoans = myLoans.filter(loan => loan.status === 'disetujui' && pickupLabel(loan, clock) === 'Siap Diambil');
   const loanGroups: Partial<Record<typeof filter, Peminjaman[]>> = {
@@ -104,7 +104,7 @@ export default function PeminjamanSaya({ currentUser, onSelectPeminjaman, onNavi
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 lg:justify-end">
-                    <LoanStatus loan={loan} />
+                    <LoanStatus loan={loan} clock={clock} />
                     <button
                       type="button"
                       onClick={() => onSelectPeminjaman(loan)}
@@ -183,9 +183,20 @@ const loanStatusDisplay = {
   terlambat: ['Terlambat', 'bg-red-50 text-red-700'],
 };
 
-function LoanStatus({ loan }: { loan: Peminjaman }) {
-  const [label, color] = loan.status === 'disetujui'
-    ? [pickupLabel(loan), loan.penyesuaian_stok?.status === 'perlu_penyesuaian' ? 'bg-amber-50 text-amber-900' : 'bg-green-50 text-green-800']
+const pickupStatusTones: Record<ReturnType<typeof pickupLabel>, string> = {
+  'Siap Diambil': 'bg-green-50 text-green-800',
+  'Menunggu verifikasi surat TU': 'bg-[var(--sip-tint)] text-[var(--sip-navy)]',
+  'Disetujui — menunggu jadwal': 'bg-[var(--sip-tint)] text-[var(--sip-navy)]',
+  'Disetujui — di luar jam layanan': 'bg-[var(--sip-tint)] text-[var(--sip-navy)]',
+  'Pengambilan perlu diperiksa TU': 'bg-amber-50 text-amber-900',
+  'Perlu penyesuaian stok': 'bg-amber-50 text-amber-900',
+  'Surat perlu perbaikan': 'bg-amber-50 text-amber-900',
+  'Menunggu surat bertanda tangan': 'bg-amber-50 text-amber-900',
+};
+
+function LoanStatus({ loan, clock }: { loan: Peminjaman; clock: ReturnType<typeof schoolClock> }) {
+  const pickup = loan.status === 'disetujui' ? pickupLabel(loan, clock) : null;
+  const [label, color] = pickup ? [pickup, pickupStatusTones[pickup]]
     : loanStatusDisplay[loan.status] ?? [loan.status, 'bg-[var(--sip-paper)] text-[var(--sip-muted)]'];
 
   return (

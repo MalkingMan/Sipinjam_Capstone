@@ -86,11 +86,30 @@ export default function LoanNextStep({ loan, admin = false }: { loan: Peminjaman
   }
 
   if (!message && !returnMessage && !extension) return null;
-  const extensionStatus = extension?.status === 'menunggu' && loan.status === 'terlambat' ? 'melewati batas keputusan' : extension?.status;
+  const extensionLabels = {
+    menunggu: 'Perpanjangan diajukan hingga',
+    disetujui: 'Perpanjangan disetujui hingga',
+    ditolak: 'Perpanjangan ditolak',
+    ditutup: 'Permintaan perpanjangan ditutup',
+  };
+  const awaitingExtension = extension?.status === 'menunggu';
+  const proposedReturn = extension ? fmtTgl(extension.tanggal_baru) + (extension.jam_baru ? ` pukul ${extension.jam_baru} WIB` : '') : '';
   return <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800 space-y-1">
     {stock?.status === 'stok_kembali' && <p className="font-semibold text-green-800">Stok tersedia kembali. Pengambilan dapat dilanjutkan sesuai jadwal layanan.</p>}
     {message && <p>{message}</p>}
     {returnMessage && <p>{returnMessage}</p>}
-    {extension && <p>Perpanjangan hingga {fmtTgl(extension.tanggal_baru)}{extension.jam_baru && ` pukul ${extension.jam_baru} WIB`} {extensionStatus}.{extension.catatan && ` ${extension.catatan}`}</p>}
+    {awaitingExtension && <p><strong>Wajib kembali</strong> {fmtTgl(loan.tgl_kembali_rencana)} pukul {scheduledReturnTime} WIB.</p>}
+    {extension && (
+      <div>
+        <p>
+          <strong>{extensionLabels[extension.status]}</strong>
+          {awaitingExtension || extension.status === 'disetujui' ? ` ${proposedReturn}` : ` · Usulan hingga ${proposedReturn}`}
+          {awaitingExtension && (loan.status === 'terlambat'
+            ? ' · Tenggat pengembalian terlewati. Hubungi TU.'
+            : ' · Menunggu keputusan TU.')}
+        </p>
+        {extension.catatan && <p className="break-words">Catatan TU: {extension.catatan}</p>}
+      </div>
+    )}
   </div>;
 }

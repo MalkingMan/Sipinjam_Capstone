@@ -102,6 +102,8 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
   const approvedCount = allLoans.filter((l) => l.status === 'disetujui').length;
   const doneCount = allLoans.filter((l) => ['selesai', 'ditolak', 'dibatalkan', 'tidak_diambil', 'kedaluwarsa'].includes(l.status)).length;
   const missedPickups = allLoans.filter(l => l.pengambilan_perlu_diperiksa);
+  const hasMissedPickups = missedPickups.length > 0;
+  const hasPendingExtensions = extensionQueue.length > 0;
   const totalItemCount = allBarang.length;
 
   const sortedPendingLoans = pendingLoans.sort((a, b) => {
@@ -263,35 +265,37 @@ export default function AdminDashboard({ currentUser, onRefresh }: AdminDashboar
       {busy && <p role="status" className="sip-muted">Menyimpan perubahan…</p>}
       {actionError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-700">{actionError}</p>}
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <section className="flex items-start gap-3 rounded-[10px] border border-amber-200 bg-amber-50 p-4 text-amber-950">
-          <AlertTriangle aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-amber-700" />
-          <div>
-            <h2 className="text-sm font-semibold">Pengambilan lewat jadwal</h2>
-            <p className="mt-1 text-sm">{missedPickups.length
-              ? `${missedPickups.length} transaksi perlu diperiksa sebelum menandai barang tidak diambil.`
-              : 'Belum ada transaksi pengambilan yang perlu diperiksa.'}</p>
-            {missedPickups.length > 0 && <button type="button" onClick={() => {
-              setActiveListTab('dipinjam');
-              openTransaction(missedPickups[0]);
-            }} className="sip-button-link mt-1">Periksa pengambilan</button>}
-          </div>
-        </section>
-        <section className="flex items-start gap-3 rounded-[10px] border border-[#D9DFE7] bg-[#E8EFFD] p-4 text-[#172841]">
-          <Info aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-[#214CB0]" />
-          <div>
-            <h2 className="text-sm font-semibold">Permintaan perpanjangan</h2>
-            <p className="mt-1 text-sm">{extensionQueue.length
-              ? `${extensionQueue.length} permintaan menunggu keputusan. Buka transaksi untuk memeriksa jadwal baru.`
-              : 'Belum ada permintaan yang menunggu keputusan.'}</p>
-            {extensionQueue.length > 0 && <button type="button" onClick={() => {
-              setActiveListTab('dipinjam');
-              setAdminNote('');
-              openTransaction(extensionQueue[0]);
-            }} className="sip-button-link mt-1">Periksa perpanjangan</button>}
-          </div>
-        </section>
-      </div>
+      {(hasMissedPickups || hasPendingExtensions) && (
+        <div className={`grid gap-3 ${hasMissedPickups && hasPendingExtensions ? 'sm:grid-cols-2' : ''}`}>
+          {hasMissedPickups && (
+            <section className="flex items-start gap-3 rounded-[10px] border border-amber-200 bg-amber-50 p-4 text-amber-950">
+              <AlertTriangle aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-amber-700" />
+              <div>
+                <h2 className="text-sm font-semibold">Pengambilan lewat jadwal</h2>
+                <p className="mt-1 text-sm">{missedPickups.length} transaksi perlu diperiksa sebelum menandai barang tidak diambil.</p>
+                <button type="button" onClick={() => {
+                  setActiveListTab('dipinjam');
+                  openTransaction(missedPickups[0]);
+                }} className="sip-button-link mt-1">Periksa pengambilan</button>
+              </div>
+            </section>
+          )}
+          {hasPendingExtensions && (
+            <section className="flex items-start gap-3 rounded-[10px] border border-[#D9DFE7] bg-[#E8EFFD] p-4 text-[#172841]">
+              <Info aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-[#214CB0]" />
+              <div>
+                <h2 className="text-sm font-semibold">Permintaan perpanjangan</h2>
+                <p className="mt-1 text-sm">{extensionQueue.length} permintaan menunggu keputusan. Buka transaksi untuk memeriksa jadwal baru.</p>
+                <button type="button" onClick={() => {
+                  setActiveListTab('dipinjam');
+                  setAdminNote('');
+                  openTransaction(extensionQueue[0]);
+                }} className="sip-button-link mt-1">Periksa perpanjangan</button>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
