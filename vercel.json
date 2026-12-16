@@ -14,6 +14,27 @@
     },
     "api/admin/accounts/[id]/[action].js": {
       "includeFiles": "{backend/pickup-proof-pdf-worker.js,node_modules/pdfjs-dist/**}"
+    },
+    "api/peminjaman/[id]/[action].js": {
+      "includeFiles": "{backend/pickup-proof-pdf-worker.js,node_modules/pdfjs-dist/**}"
+    },
+    "api/peminjaman/[id]/[action]/[subaction].js": {
+      "includeFiles": "{backend/pickup-proof-pdf-worker.js,node_modules/pdfjs-dist/**}"
+    },
+    "api/users/[id].js": {
+      "includeFiles": "{backend/pickup-proof-pdf-worker.js,node_modules/pdfjs-dist/**}"
+    },
+    "api/barang/[id].js": {
+      "includeFiles": "{backend/pickup-proof-pdf-worker.js,node_modules/pdfjs-dist/**}"
+    },
+    "api/barang/[id]/[action].js": {
+      "includeFiles": "{backend/pickup-proof-pdf-worker.js,node_modules/pdfjs-dist/**}"
+    },
+    "api/penanggung-jawab/[id].js": {
+      "includeFiles": "{backend/pickup-proof-pdf-worker.js,node_modules/pdfjs-dist/**}"
+    },
+    "api/organisasi-peminjam/[id].js": {
+      "includeFiles": "{backend/pickup-proof-pdf-worker.js,node_modules/pdfjs-dist/**}"
     }
   }
 }
