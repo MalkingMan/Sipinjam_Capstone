@@ -31,14 +31,22 @@ const letterSignatoryFields = ['waka_kesiswaan_nama', 'waka_kesiswaan_nip', 'wak
 export function createApp(pool, { now = () => new Date() } = {}) {
   const app = express();
 
-  const origins = (process.env.ALLOWED_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000').split(',').map(x => x.trim());
-  const cookieOptions = { httpOnly: true, sameSite: 'lax', secure: process.env.COOKIE_SECURE === 'true', path: '/api', maxAge: 8 * 60 * 60 * 1000 };
+  const originValues = [
+    ...(process.env.ALLOWED_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000').split(','),
+    process.env.APP_URL,
+    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : null,
+  ].filter(Boolean);
+  const origins = new Set(originValues.map(value => {
+    try { return new URL(value.trim()).origin; } catch { return null; }
+  }).filter(Boolean));
+  const cookieOptions = { httpOnly: true, sameSite: 'lax', secure: process.env.COOKIE_SECURE === 'true' || process.env.VERCEL === '1', path: '/api', maxAge: 8 * 60 * 60 * 1000 };
   app.disable('x-powered-by');
-  app.use(cors({ credentials: true, origin(origin, cb) { cb(null, !origin || origins.includes(origin)); } }));
+  app.use(cors({ credentials: true, origin(origin, cb) { cb(null, !origin || origins.has(origin)); } }));
   app.use(express.json({ limit: '4mb' }));
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store');
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && (req.get('X-Sipinjam-Request') !== '1' || (req.get('Origin') && !origins.includes(req.get('Origin'))))) return res.status(403).json({ error: 'Asal permintaan tidak diizinkan.' });
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && (req.get('X-Sipinjam-Request') !== '1' || (req.get('Origin') && !origins.has(req.get('Origin'))))) return res.status(403).json({ error: 'Asal permintaan tidak diizinkan.' });
     next();
   });
   const route = fn => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
