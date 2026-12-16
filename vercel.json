@@ -5,6 +5,9 @@
   "functions": {
     "api/[...path].js": {
       "includeFiles": "{backend/pickup-proof-pdf-worker.js,node_modules/pdfjs-dist/**}"
+    },
+    "api/admin/[...path].js": {
+      "includeFiles": "{backend/pickup-proof-pdf-worker.js,node_modules/pdfjs-dist/**}"
     }
   }
 }
