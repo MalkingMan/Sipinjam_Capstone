@@ -1,0 +1,21 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+
+# MCP config (berisi kredensial database)
+.mcp.json
+.codex/config.toml
+
+# Daftar kredensial akun lokal
+/AKUN_SIPINJAM.md
+
+# Local browser-agent installation and credentials
+/.local-tools/
+
+/laporan/
