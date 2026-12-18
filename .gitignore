@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# Build output and test coverage
+dist/
+build/
+coverage/
+
+
+# Environment files and local credentials
+.env*
+!.env.example
+.mcp.json
+AKUN_SIPINJAM.md
+
+# Reports and generated materials
+/laporan/
+
+# Local helper scripts
+/jalankan_jev.bat
+/jalankan_jev.ps1
+/jalankan_tunnel.bat
+/jalankan_tunnel.ps1
+
+# Archives and logs
+/diagrams.zip
+*.log
+
+/laporan/
+node_modules
