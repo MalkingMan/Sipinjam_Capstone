@@ -1,0 +1,29 @@
+# Dependencies and generated build output
+node_modules/
+dist/
+build/
+coverage/
+
+# Local runtimes and machine-specific tools
+.local-tools/
+.agents/
+.claude/
+.codex/
+.codex-visual/
+
+# Local secrets and MCP configuration
+.env*
+!.env.example
+!.env.vercel.production.example
+.mcp.json
+AKUN_SIPINJAM.md
+
+# Local helper scripts that are not part of the application source
+/jalankan_jev.bat
+/jalankan_jev.ps1
+/jalankan_tunnel.bat
+/jalankan_tunnel.ps1
+
+# Archives and temporary files
+/diagrams.zip
+*.log
