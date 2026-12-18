@@ -14,9 +14,11 @@ coverage/
 # Local secrets and MCP configuration
 .env*
 !.env.example
-!.env.vercel.production.example
 .mcp.json
 AKUN_SIPINJAM.md
+
+# Reports are kept locally, not in the source repository
+/laporan/
 
 # Local helper scripts that are not part of the application source
 /jalankan_jev.bat
