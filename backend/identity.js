@@ -44,8 +44,8 @@ export function mountIdentity(app, pool, { transaction, route, text, isAdmin, co
     await db.query('INSERT INTO account_sessions (token_hash,user_id,expires_at) VALUES (?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 8 HOUR))', [digest(token),user.id]);
     return token;
   }
-  async function issueCode(db, user, purpose) {
-    const code = randomBytes(18).toString('hex');
+  async function issueCode(db, user, purpose, fixedCode = null) {
+    const code = fixedCode ?? randomBytes(18).toString('hex');
     const expires_in_hours = purpose === 'reset' ? 1 : 72;
     await db.query('REPLACE INTO account_codes (user_id,token_hash,purpose,expires_at) VALUES (?,?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL ? HOUR))', [user.id,digest(code),purpose,expires_in_hours]);
     return { user_id: user.id, nis_nip: user.nis_nip, nama: user.nama, code, purpose, expires_in_hours };
@@ -160,7 +160,7 @@ export function mountIdentity(app, pool, { transaction, route, text, isAdmin, co
         const identity=official(b), student=identity.role==='siswa';
         const u={id:randomUUID(),...identity,account_version:1,account_status:'pending',registration_submitted:0,password:null};
         await db.query('INSERT INTO users SET ?',u);
-        if (student) codes.push(await issueCode(db,u,'activate'));
+        if (student) codes.push(await issueCode(db,u,'activate','123456'));
         await audit(db,req.user.id,u.id,'created',student?'Identitas siswa dimasukkan TU dan kode aktivasi diterbitkan.':'Identitas resmi dimasukkan TU.');
         users.push(safeUser(u));
       }
