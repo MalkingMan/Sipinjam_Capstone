@@ -6,7 +6,6 @@ const maxBytes = 2 * 1024 * 1024;
 const maxPixels = 36_000_000;
 const maxConcurrentValidations = 2;
 const signatures = [
-  ['application/pdf', Buffer.from('%PDF-')],
   ['image/png', Buffer.from('89504e470d0a1a0a', 'hex')],
   ['image/jpeg', Buffer.from('ffd8ff', 'hex')],
 ];

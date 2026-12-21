@@ -305,7 +305,7 @@ export function createApp(pool, { now = () => new Date() } = {}) {
     res.status(201).json({ loan });
   }));
   const pickupProofPath = '/api/peminjaman/:id/bukti-pengambilan';
-  const invalidProofMessage = 'Lampiran harus berupa PDF yang dapat dibuka (maksimal 20 halaman), atau JPG/PNG yang dapat dibaca (maksimal 36 megapiksel).';
+  const invalidProofMessage = 'Lampiran harus berupa JPG atau PNG yang dapat dibaca (maksimal 36 megapiksel).';
   const proofLoanFields = 'p.status, p.tgl_ambil_aktual, p.tgl_mulai, p.jam_ambil, p.tgl_kembali_rencana, p.jam_kembali, p.surat_waktu_mulai, p.surat_waktu_selesai';
   async function checkProofUpload(db, req) {
     const [[loan]] = await db.query(`SELECT p.peminjam_id, ${proofLoanFields} FROM peminjaman p WHERE p.id = ?`, [req.params.id]);
@@ -399,7 +399,7 @@ export function createApp(pool, { now = () => new Date() } = {}) {
       fail('Versi surat sudah berubah. Muat ulang dan unduh kembali.', 409);
     }
     if (preview) await checkProofContents(proof);
-    const extension = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg' }[proof.jenis];
+    const extension = { 'image/png': 'png', 'image/jpeg': 'jpg' }[proof.jenis];
     res.attachment(`bukti-pengambilan-${loan.kode.replace(/[^\w-]/g, '')}.${extension}`);
     res.set('X-Content-Type-Options', 'nosniff').type(proof.jenis).send(proof.isi);
   }));

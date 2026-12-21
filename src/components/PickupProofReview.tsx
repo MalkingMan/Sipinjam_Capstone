@@ -4,7 +4,7 @@ import { hydrateFromBackend, reviewPickupProof } from '../data/db';
 import type { Peminjaman, VerifikasiBuktiPengambilan } from '../types';
 import { fmtShortDate } from '../utils';
 
-export const proofFormats = { 'application/pdf': 'PDF', 'image/jpeg': 'JPG', 'image/png': 'PNG' } as const;
+export const proofFormats = { 'image/jpeg': 'JPG', 'image/png': 'PNG' } as const;
 const PickupProofPdf = lazy(() => import('./PickupProofPdf'));
 const reviewLabels = { unggah: 'Surat diunggah', ganti: 'Surat pengganti diunggah', terima: 'Surat diverifikasi', tolak: 'Perbaikan diminta', revisi: 'Pengajuan direvisi' };
 const eventDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' });

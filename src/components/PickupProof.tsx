@@ -8,7 +8,7 @@ import PickupProofReview, { proofFormats } from './PickupProofReview';
 function proofFileError(file: File) {
   if (file.size > 2 * 1024 * 1024) return 'Ukuran berkas melebihi 2 MB. Pilih berkas yang lebih kecil.';
   if (!file.size) return 'Berkas kosong. Pilih foto atau scan surat yang bisa dibuka.';
-  if (!/\.(pdf|jpe?g|png)$/i.test(file.name)) return 'Format berkas tidak didukung. Pilih PDF, JPG, atau PNG.';
+  if (!/\.(jpe?g|png)$/i.test(file.name)) return 'Format berkas tidak didukung. Pilih JPG atau PNG.';
   return '';
 }
 
@@ -115,8 +115,8 @@ function BorrowerProof({ loan, editable, proofEligible }: {
       )}
       {showingPicker && (
         <div className="space-y-2" aria-busy={sending}>
-          <p className="sip-muted text-[13px]">PDF, JPG, atau PNG · Maks. 2 MB. PDF hingga 20 halaman.</p>
-          <input ref={input} type="file" hidden accept=".pdf,.jpg,.jpeg,.png" disabled={sending} aria-label="Berkas surat bukti pengambilan"
+          <p className="sip-muted text-[13px]">JPG atau PNG · Maks. 2 MB.</p>
+          <input ref={input} type="file" hidden accept=".jpg,.jpeg,.png" disabled={sending} aria-label="Berkas surat bukti pengambilan"
             onChange={event => {
               const selected = event.target.files?.[0] ?? null;
               setFile(selected);
